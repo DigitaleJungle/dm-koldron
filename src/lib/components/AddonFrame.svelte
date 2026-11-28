@@ -44,7 +44,7 @@
     panel?: string;
     /** Only the Start screen, search preview and Home widget pages: `ui.openLibrary` opens the addon's Library tab at a state. */
     onopenlibrary?: (state: string | null) => Promise<void>;
-    /** Only the Start screen, search preview and Home widget pages: `ui.openCampaignScreen` opens the addon's campaign
+    /** Only the Start screen, search preview, Home widget and world pages: `ui.openCampaignScreen` opens the addon's campaign
      * screen in a campaign at a state. */
     onopencampaignscreen?: (campaign: string, state: string | null) => Promise<void>;
     /** Hears the height the page asks for (`ui.setHeight`). */
@@ -133,7 +133,7 @@
         await onopenlibrary(state);
       },
       openCampaignScreen: async (campaign: string, state: string | null) => {
-        if (!onopencampaignscreen) throw new Error("ui.openCampaignScreen works only from the Start screen, search preview or Home widget page.");
+        if (!onopencampaignscreen) throw new Error("ui.openCampaignScreen works only from the Start screen, search preview, Home widget or world page.");
         if (!campaignScreenShown(addon, campaign)) throw new Error(`${addon.name}'s campaign screen isn't shown in that campaign.`);
         await onopencampaignscreen(campaign, state);
       },

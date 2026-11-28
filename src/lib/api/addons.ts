@@ -31,6 +31,9 @@ export type AddonSummary = {
    * `sidebar`: the campaign header can hide its side column (`sidebarHidden` in the page's context). */
   campaign: { label: string; icon: string; entry: string; sidebar: boolean; visible: boolean } | null;
   campaignIconSvg: string | null;
+  /** A tab in the NPC and location editors labelled `label` with the Tabler icon `icon`, showing `entry`
+   * (`{ campaign, kind, id, name }` in its context). */
+  world: { label: string; icon: string; entry: string } | null;
   /** The campaigns the addon showed (true) or hid (false) that screen in (`campaign.setVisible`); others follow its
    * `visible`. */
   campaignVisibility: Record<string, boolean>;

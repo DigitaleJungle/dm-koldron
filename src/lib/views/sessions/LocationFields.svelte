@@ -12,6 +12,7 @@
   import { campaigns } from "$lib/stores/campaigns.svelte";
   import { strings } from "$lib/strings";
   import NotesPanel from "$lib/views/encounters/NotesPanel.svelte";
+  import AddonTab, { addonTabs, tabAddon } from "./AddonTab.svelte";
   import { link, NPC_DRAG, treeOrder, unlink } from "./sessions";
   import { trackStoring } from "./worldDraft.svelte";
 
@@ -28,6 +29,7 @@
     { id: "npcs", icon: "ti-users", label: t.npcs },
   ] as const;
   let current = $state<string>("text");
+  const addon = $derived(tabAddon(current));
   /** As many as Rust allows (MAX_IMAGES in src-tauri/src/commands/world.rs). */
   const MAX_IMAGES = 50;
   const indent = (depth: number, name: string) => "  ".repeat(depth) + name;
@@ -151,7 +153,7 @@
 
 <!-- Dragging is one way; Linked NPCs' dropdown does the same from the keyboard. -->
 <div class="fields" bind:this={anchor}>
-<SideTabs tabs={TABS} bind:current id="location" label={t.parts}>
+<SideTabs tabs={[...TABS, ...addonTabs()]} bind:current id="location" label={t.parts}>
 {#if current === "text"}
   <!-- Keyed: a rich text field fills itself once, so another location needs fresh ones. -->
   {#key location.id}
@@ -198,6 +200,8 @@
     />
   </div>
 </section>
+{:else if addon}
+<AddonTab {addon} kind="location" entry={location} />
 {:else}
 <section class="part">
   <label for="npcs-{location.id}" class="small-label">{t.npcs}</label>

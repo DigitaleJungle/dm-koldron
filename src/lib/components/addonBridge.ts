@@ -74,8 +74,8 @@ export type FrameHost = {
   sidebarButton: (shown: boolean) => void;
   /** `ui.openLibrary`: opens the addon's Library tab at a state (as `ui.navigate`). Only its Start, preview and Home pages can. */
   openLibrary: (state: string | null) => Promise<void>;
-  /** `ui.openCampaignScreen`: opens the addon's campaign screen in a campaign at a state. Only its Start, preview and
-   * Home pages can, and only where that screen is shown. */
+  /** `ui.openCampaignScreen`: opens the addon's campaign screen in a campaign at a state. Only its Start, preview,
+   * Home and world pages can, and only where that screen is shown. */
   openCampaignScreen: (campaign: string, state: string | null) => Promise<void>;
   /** `homebrew.openDraft`, checked: opens the Homebrew form for a new chapter (`rules`) or entry of `kind`, filled
    *  with `draft`, beside the addon's Library tab. Only that page's host can; others throw. */

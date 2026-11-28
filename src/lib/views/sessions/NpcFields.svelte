@@ -14,6 +14,7 @@
   import { campaigns } from "$lib/stores/campaigns.svelte";
   import { notify } from "$lib/stores/notifications.svelte";
   import { strings } from "$lib/strings";
+  import AddonTab, { addonTabs, tabAddon } from "./AddonTab.svelte";
   import { UndoHistory } from "./sessions";
   import { crText } from "$lib/views/library/catalog";
   import { hitPoints, modifier, signed, speed } from "$lib/views/library/entries/format";
@@ -28,6 +29,7 @@
     { id: "backstory", icon: "ti-book", label: t.backstory },
   ] as const;
   let current = $state<string>("profile");
+  const addon = $derived(tabAddon(current));
 
   const SPECS = [
     ["race", t.race],
@@ -233,7 +235,7 @@
 <svelte:window onscrollcapture={(ev) => listOpen && !list?.contains(ev.target as Node) && (listOpen = false)} onresize={() => (listOpen = false)} />
 
 <div class="fields">
-  <SideTabs tabs={TABS} bind:current id="npc" label={t.parts}>
+  <SideTabs tabs={[...TABS, ...addonTabs()]} bind:current id="npc" label={t.parts}>
     {#if current === "profile"}
       <div class="profile">
         <table class="specs" aria-label={t.details}>
@@ -342,15 +344,19 @@
         </div>
       </section>
     {/if}
-    <!-- Keyed: a rich text field fills itself once, so another NPC or tab needs fresh ones. -->
-    {#key `${npc.id}-${current}`}
-      {#each TEXTS[current as keyof typeof TEXTS] as [key, label] (key)}
-        <section class="part text">
-          <h3 class="small-label">{label}</h3>
-          <RichText {label} extended bind:value={npc[key]} />
-        </section>
-      {/each}
-    {/key}
+    {#if addon}
+      <AddonTab {addon} kind="npc" entry={npc} />
+    {:else}
+      <!-- Keyed: a rich text field fills itself once, so another NPC or tab needs fresh ones. -->
+      {#key `${npc.id}-${current}`}
+        {#each TEXTS[current as keyof typeof TEXTS] as [key, label] (key)}
+          <section class="part text">
+            <h3 class="small-label">{label}</h3>
+            <RichText {label} extended bind:value={npc[key]} />
+          </section>
+        {/each}
+      {/key}
+    {/if}
   </SideTabs>
 </div>
 

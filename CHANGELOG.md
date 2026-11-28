@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.10.9] - 2026-11-29
+
+### Added
+
+- Addons can add a tab to the NPC and location editors (manifest `world`); its page hears which NPC or location is open and can open the addon's campaign screen.
+
 ## [0.10.8] - 2026-11-28
 
 ### Added

@@ -46,6 +46,19 @@ pub struct Manifest {
     pub home: Option<Widget>,
     /// A screen in every campaign's sidebar, labelled `label` with the icon `icon`, showing `entry`.
     pub campaign: Option<CampaignScreen>,
+    /// A tab in the editor of a campaign's NPCs and locations, labelled `label` with the icon `icon`, showing `entry`.
+    pub world: Option<WorldTab>,
+}
+
+/// An addon's tab in the NPC and location editors (`{ campaign, kind, id, name }` in its context).
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct WorldTab {
+    pub label: String,
+    /// The name of one of the app's icons (Tabler's), e.g. `world`.
+    pub icon: String,
+    /// The page, relative to the addon folder.
+    pub entry: String,
 }
 
 /// An addon's screen in a campaign's sidebar.
@@ -245,14 +258,23 @@ fn check(m: &Manifest, folder: &Path, folder_name: &str) -> Vec<String> {
                 Ok(meta) if meta.is_file() => errors.push(format!("campaign: the icon \"{}\" is larger than {} KB.", screen.icon, MAX_ICON_BYTES / 1024)),
                 _ => errors.push(format!("campaign: the icon \"{}\" doesn't exist.", screen.icon)),
             }
-        } else {
-            let plain = !screen.icon.is_empty() && screen.icon.len() <= 64 && screen.icon.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
-            if !plain {
-                errors.push(format!("campaign: the icon \"{}\" must be an icon name (lowercase letters, digits and dashes) or an .svg file.", screen.icon));
-            }
+        } else if !icon_name(&screen.icon) {
+            errors.push(format!("campaign: the icon \"{}\" must be an icon name (lowercase letters, digits and dashes) or an .svg file.", screen.icon));
+        }
+    }
+    if let Some(tab) = &m.world {
+        check_label("world", &tab.label, &mut errors);
+        check_page("world", &tab.entry, folder, &mut errors);
+        if !icon_name(&tab.icon) {
+            errors.push(format!("world: the icon \"{}\" must be an icon name (lowercase letters, digits and dashes).", tab.icon));
         }
     }
     errors
+}
+
+/// A Tabler icon's name, e.g. `map-2`.
+fn icon_name(icon: &str) -> bool {
+    !icon.is_empty() && icon.len() <= 64 && icon.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 /// The text of a campaign screen's SVG icon (an `icon` ending in `.svg`, checked when the addon loaded); `None` for an
@@ -320,7 +342,8 @@ mod tests {
             "preview": "ui/settings.html",
             "library": { "label": "Tab", "entry": "ui/settings.html", "sidebar": true },
             "home": { "label": "Widget", "entry": "ui/settings.html" },
-            "campaign": { "label": "Lore", "icon": "map-2", "entry": "ui/settings.html", "sidebar": true }
+            "campaign": { "label": "Lore", "icon": "map-2", "entry": "ui/settings.html", "sidebar": true },
+            "world": { "label": "Lore", "icon": "world", "entry": "ui/settings.html" }
         })
     }
 
@@ -340,6 +363,7 @@ mod tests {
         bad["library"] = serde_json::json!({ "label": "", "entry": "ui/tab.html" });
         bad["home"] = serde_json::json!({ "label": "", "entry": "ui/home.js" });
         bad["campaign"] = serde_json::json!({ "label": "Lore", "icon": "ti ti-map\"", "entry": "../lore.html" });
+        bad["world"] = serde_json::json!({ "label": "", "icon": "ui/mark.svg", "entry": "ui/world.html" });
         write_addon(&dir, "broken", bad);
         let (addons, invalid) = load_dir(&dir).unwrap();
         assert_eq!(addons.len(), 1);
@@ -347,12 +371,13 @@ mod tests {
         assert!(addons[0].allows("links:github.com") && addons[0].manifest.home.is_some());
         assert!(addons[0].manifest.campaign.as_ref().is_some_and(|c| c.sidebar && c.icon == "map-2" && c.visible));
         assert!(addons[0].manifest.library.as_ref().unwrap().sidebar);
+        assert_eq!(addons[0].manifest.world.as_ref().map(|w| w.icon.as_str()), Some("world"));
         assert_eq!(addons[0].manifest.settings[1].label.as_deref(), Some("Service"));
         assert_eq!((invalid[0].folder.as_str(), invalid[0].name.as_deref()), ("broken", Some("Importer")));
         // api, id, 4 permissions, section, entry, a panel label, a second library panel, label, characters page, an unknown owned
         // field, background page, start page, preview page, library label and page, home label and page, campaign page
-        // and icon
-        assert_eq!(invalid[0].errors.len(), 22, "{:?}", invalid[0].errors);
+        // and icon, world label, page and icon
+        assert_eq!(invalid[0].errors.len(), 25, "{:?}", invalid[0].errors);
     }
 
     #[test]

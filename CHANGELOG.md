@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.10.8] - 2026-11-28
+
+### Added
+
+- Sessions: the status can be set by hand in Session prep (Drafting, Ready, Playing or Played); choosing Drafting or Ready on a session that has run asks first, as it forgets the run.
+- Sessions: an ended session's time played and start can be edited in Session prep.
+- Sessions: each scene has its own notes, in Session prep and in Run session.
+- Sessions: a note can be edited with its pencil.
+- Session prep: Summary and Session notes in the right column, and a Played toggle on a scene once the session has run.
+
+### Changed
+
+- Sessions has a new icon in the sidebar.
+
 ## [0.10.7] - 2026-11-27
 
 ### Changed

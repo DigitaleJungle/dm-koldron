@@ -12,7 +12,7 @@
   import { catalogRows, type CatalogRow } from "$lib/api/catalog";
   import { listCharacters, type Character } from "$lib/api/characters";
   import { encounterBudgets, listEncounters, type Budget, type Encounter } from "$lib/api/encounters";
-  import { deleteSession, getSession, listSessions, saveSession, type Session } from "$lib/api/sessions";
+  import { deleteSession, getSession, listSessions, saveSession, type Session, type Status } from "$lib/api/sessions";
   import { errorMessage } from "$lib/api/storage";
   import { closeWindow, onCloseRequested } from "$lib/api/window";
   import { campaigns } from "$lib/stores/campaigns.svelte";
@@ -26,7 +26,27 @@
   import SceneEditor from "./SceneEditor.svelte";
   import SceneList from "./SceneList.svelte";
   import SessionAside from "./SessionAside.svelte";
-  import { askRunAgain, checkCounts, linkedIn, linkTo, newScene, nextNumber, readyToRun, type Linkable, type Pane, type Section } from "./sessions";
+  import {
+    askRunAgain,
+    checkCounts,
+    clock,
+    forgetsRun,
+    linkedIn,
+    linkTo,
+    localInput,
+    moveStart,
+    newScene,
+    nextNumber,
+    parseClock,
+    readyToRun,
+    setStatus,
+    setTimePlayed,
+    statusOf,
+    timePlayed,
+    type Linkable,
+    type Pane,
+    type Section,
+  } from "./sessions";
   import { WorldDraft } from "./worldDraft.svelte";
 
   /** The saved session to open, or null for a new one. */
@@ -50,6 +70,7 @@
     previously: "",
     premise: "",
     summary: "",
+    status: null,
     started: null,
     ended: null,
     pausedAt: null,
@@ -329,6 +350,40 @@
     return () => void unlisten.then((stop) => stop());
   });
 
+  // ---- Status, time played and start, set by hand -------------------------------------------------
+  const STATUSES: Status[] = ["drafting", "ready", "playing", "played"];
+  /** A status that forgets the run, waiting for the DM to confirm it. */
+  let pendingStatus = $state<Status | null>(null);
+  let statusSelect: HTMLSelectElement | undefined = $state();
+
+  function pickStatus(ev: Event & { currentTarget: HTMLSelectElement }) {
+    const to = ev.currentTarget.value as Status;
+    if (forgetsRun(draft, to)) {
+      ev.currentTarget.value = statusOf(draft); // until confirmed
+      pendingStatus = to;
+    } else setStatus(draft, to, Date.now());
+  }
+
+  async function answerStatus(change: boolean) {
+    if (change && pendingStatus) setStatus(draft, pendingStatus, Date.now());
+    pendingStatus = null;
+    await tick();
+    statusSelect?.focus();
+  }
+
+  /** A typed h:mm sets the time played; anything else puts back what was there. */
+  function typeTimePlayed(ev: Event & { currentTarget: HTMLInputElement }) {
+    const ms = parseClock(ev.currentTarget.value);
+    if (ms !== null) setTimePlayed(draft, ms);
+    ev.currentTarget.value = clock(timePlayed(draft, 0) ?? 0);
+  }
+
+  function typeStarted(ev: Event & { currentTarget: HTMLInputElement }) {
+    const at = new Date(ev.currentTarget.value).getTime();
+    if (Number.isFinite(at)) moveStart(draft, at);
+    else if (draft.started !== null) ev.currentTarget.value = localInput(draft.started);
+  }
+
   // ---- Delete ------------------------------------------------------------------------------------
   let confirming = $state(false);
   let deleting = $state(false);
@@ -450,7 +505,30 @@
             <input class="inline" type="time" bind:value={() => draft.time ?? "", (v) => (draft.time = v || null)} />
           </label>
           <span>{t.players(party.length)}</span>
+          <label>
+            <span class="sr-only">{t.status}</span>
+            <select bind:this={statusSelect} class="inline" value={statusOf(draft)} onchange={pickStatus}>
+              {#each STATUSES as s (s)}<option value={s}>{t.overview.status[s]}</option>{/each}
+            </select>
+          </label>
+          {#if draft.started !== null && draft.ended !== null}
+            <label>
+              {t.overview.timePlayed}
+              <input class="inline clock" value={clock(timePlayed(draft, 0) ?? 0)} onchange={typeTimePlayed} inputmode="numeric" autocomplete="off" placeholder="h:mm" />
+            </label>
+            <label>
+              {t.started}
+              <input class="inline" type="datetime-local" value={localInput(draft.started)} onchange={typeStarted} />
+            </label>
+          {/if}
         </div>
+        {#if pendingStatus}
+          <div class="bar">
+            <p class="confirm" role="alert">{t.confirmForgetRun(t.overview.status[pendingStatus])}</p>
+            <button class="btn" onclick={() => answerStatus(false)}>{t.cancel}</button>
+            <button class="btn btn-danger" onclick={() => answerStatus(true)}>{t.change}</button>
+          </div>
+        {/if}
       </div>
       <dl class="counts">
         <div>
@@ -529,7 +607,7 @@
       <div class="col" use:keepScroll={{ id: "session-aside", url: page.url.href, ready: true }}>
         <SessionAside
           bind:session={draft}
-          keys={["previously", "premise", "partyNote", "checklist"]}
+          keys={["previously", "premise", "summary", "partyNote", "notes", "checklist"]}
           bind:world={() => world.world!, (v) => (world.world = v)}
           bind:open={section}
           {lastDrop}
@@ -673,6 +751,10 @@
 
   .when .inline {
     font-size: var(--text-sm);
+  }
+
+  .clock {
+    width: calc(var(--control-height-xl) + var(--space-3));
   }
 
   .when > * + *::before {

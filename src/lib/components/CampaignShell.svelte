@@ -98,7 +98,7 @@
         { id: "library", href: `${base}/library`, label: t.library, icon: "ti-book", current: page.url.pathname.startsWith(`${base}/library`) },
         { id: "characters", href: `${base}/characters`, label: t.characters, icon: "ti-users", current: page.url.pathname.startsWith(`${base}/characters`) },
         { id: "encounters", href: `${base}/encounters`, label: t.encounters, icon: "ti-swords", current: page.url.pathname.startsWith(`${base}/encounters`) },
-        { id: "sessions", href: `${base}/sessions`, label: t.sessions, icon: "ti-notebook", current: page.url.pathname.startsWith(`${base}/sessions`) },
+        { id: "sessions", href: `${base}/sessions`, label: t.sessions, icon: "ti-icosahedron", current: page.url.pathname.startsWith(`${base}/sessions`) },
         // Addons' campaign screens (their manifest's `campaign`), after the app's own until moved.
         ...addons.list
           .filter((a) => campaignScreenShown(a, campaign.id))

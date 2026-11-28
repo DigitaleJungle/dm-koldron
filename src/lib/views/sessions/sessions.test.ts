@@ -38,6 +38,13 @@ import {
   toggleSection,
   treeOrder,
   treeRows,
+  statusOf,
+  forgetsRun,
+  setStatus,
+  parseClock,
+  setTimePlayed,
+  moveStart,
+  localInput,
 } from "./sessions";
 
 const enc = (id: string, name = id, status = "ready"): Encounter => ({ id, name, status }) as Encounter;
@@ -64,6 +71,7 @@ function session(): Session {
     previously: "",
     premise: "",
     summary: "",
+    status: null,
     started: null,
     ended: null,
     pausedAt: null,
@@ -298,5 +306,36 @@ describe("running a Played session again", () => {
     expect(takeRunAgain("a")).toBe(false);
     askRunAgain("a");
     expect([takeRunAgain("a"), takeRunAgain("a")]).toEqual([true, false]); // Forward later doesn't rerun it
+  });
+
+  it("sets the status by hand, keeping the time played", () => {
+    const s = session();
+    setStatus(s, "ready", 0);
+    expect([s.status, statusOf(s)]).toEqual(["ready", "ready"]);
+    setStatus(s, "drafting", 0); // what the scenes give: not stored
+    expect([s.status, statusOf(s)]).toEqual([null, "drafting"]);
+    setStatus(s, "played", 10_000); // never run: it starts and ends now
+    expect([s.started, s.ended, statusOf(s)]).toEqual([10_000, 10_000, "played"]);
+    Object.assign(s, { started: 0, ended: 60_000, pausedMs: 0 });
+    setStatus(s, "playing", 100_000);
+    expect([statusOf(s), timePlayed(s, 500_000)]).toEqual(["playing", 60_000]); // paused: the clock stands still
+    expect(forgetsRun(s, "ready")).toBe(true);
+    s.playedSceneIds = ["a"];
+    setStatus(s, "ready", 0);
+    expect([s.started, s.ended, s.pausedMs, s.playedSceneIds, statusOf(s)]).toEqual([null, null, 0, [], "ready"]);
+    expect(forgetsRun(s, "played")).toBe(false);
+  });
+
+  it("edits an ended session's time played and start", () => {
+    expect([parseClock("2:05"), parseClock(" 0:30 "), parseClock("2:60"), parseClock("abc")]).toEqual([125 * 60_000, 30 * 60_000, null, null]);
+    const s = { ...session(), started: 0, ended: 3_600_000, pausedMs: 0 };
+    setTimePlayed(s, 1_800_000);
+    expect([s.started, s.pausedMs, timePlayed(s, 0)]).toEqual([0, 1_800_000, 1_800_000]);
+    setTimePlayed(s, 7_200_000); // longer than it ran: it started earlier
+    expect([s.started, s.pausedMs, timePlayed(s, 0)]).toEqual([-3_600_000, 0, 7_200_000]);
+    moveStart(s, 1_000_000);
+    expect([s.started, s.ended, timePlayed(s, 0)]).toEqual([1_000_000, 8_200_000, 7_200_000]);
+    const at = new Date(2026, 10, 28, 19, 5).getTime();
+    expect(localInput(at)).toBe("2026-11-28T19:05");
   });
 });

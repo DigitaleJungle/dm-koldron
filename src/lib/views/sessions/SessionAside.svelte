@@ -10,6 +10,7 @@
   import type { World } from "$lib/api/world";
   import { strings } from "$lib/strings";
   import Checklist from "./Checklist.svelte";
+  import NoteList from "./NoteList.svelte";
   import WorldTree from "./WorldTree.svelte";
   import { cubicInOut } from "svelte/easing";
   import { slide } from "svelte/transition";
@@ -79,7 +80,9 @@
   const metas = $derived<Partial<Record<Section, string>>>({
     previously: written(session.previously),
     premise: written(session.premise),
+    summary: written(session.summary),
     partyNote: written(session.partyNote),
+    notes: fmt.format(session.log.length),
     checklist: "",
   });
 </script>
@@ -132,9 +135,11 @@
       </div>
       {#if open === key}
         <div id="section-{key}" class="body" class:fixed transition:slide={grow()}>
-          {#if key === "previously" || key === "premise" || key === "partyNote"}
+          {#if key === "previously" || key === "premise" || key === "summary" || key === "partyNote"}
             <label for="text-{key}" class="sr-only">{t[key]}</label>
             <textarea id="text-{key}" class="text-field" rows="6" maxlength="20000" bind:value={session[key]}></textarea>
+          {:else if key === "notes"}
+            <NoteList bind:notes={session.log} label={t.notes} />
           {:else if key === "checklist"}
             <Checklist bind:items={session.checklist} placeholder={strings.sessions.checklist.short} compact />
             <button class="btn small" onclick={() => onmanage("checklist")}>{t.manage.checklist}</button>

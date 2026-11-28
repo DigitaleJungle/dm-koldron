@@ -16,7 +16,7 @@ export function overview<T extends { number: number; status: Status }>(rows: T[]
 export const averageLevel = (levels: number[]): number | null => (levels.length ? Math.round(levels.reduce((a, b) => a + b, 0) / levels.length) : null);
 
 /** The right column's sections; locations, NPCs and the checklist also have a full view in the editor. */
-export type Section = "previously" | "premise" | "partyNote" | "locations" | "npcs" | "encounters" | "checklist";
+export type Section = "previously" | "premise" | "summary" | "partyNote" | "notes" | "locations" | "npcs" | "encounters" | "checklist";
 export type Pane = "locations" | "npcs" | "checklist";
 
 /** The drag data type an NPC carries (its id), so a location editor can tell it from other cards while it's dragged. */
@@ -28,7 +28,7 @@ export type Linkable = { kind: "location" | "npc" | "encounter"; id: string };
 /** Opening a section closes the open one; opening the open one closes it. */
 export const toggleSection = (open: Section | null, key: Section): Section | null => (open === key ? null : key);
 
-export const newScene = (): Scene => ({ id: crypto.randomUUID(), title: "", summary: "", ready: false, locationId: null, npcIds: [], encounterIds: [], checklist: [] });
+export const newScene = (): Scene => ({ id: crypto.randomUUID(), title: "", summary: "", ready: false, locationId: null, npcIds: [], encounterIds: [], checklist: [], notes: [] });
 export const newLocation = (name = "", parent: string | null = null): Location => ({
   id: crypto.randomUUID(),
   parent,
@@ -267,6 +267,64 @@ export function summaryDraft(session: Session): string {
   const fresh = since === null ? session.log : session.log.filter((e) => e.at > since);
   const lines = fresh.toReversed().map((e) => e.text);
   return [session.summary.trim(), lines.join("\n")].filter(Boolean).join("\n\n");
+}
+
+/** The status the scenes give a session that hasn't run: Ready once every scene is. */
+export const sceneStatus = (session: Session): Status =>
+  session.scenes.length > 0 && session.scenes.every((s) => s.ready) ? "ready" : "drafting";
+
+/** The session's status, as Rust's `Session::status` gives it. */
+export const statusOf = (session: Session): Status =>
+  session.ended !== null ? "played" : session.started !== null ? "playing" : (session.status ?? sceneStatus(session));
+
+/** Whether choosing this status forgets the session's run (when it started and ended, the time played, the scenes
+ *  played), so it asks first. */
+export const forgetsRun = (session: Session, to: Status) => (to === "drafting" || to === "ready") && session.started !== null;
+
+/** Sets the status by hand. Played ends it (starting it too, if it never was); Playing carries it on, paused, so the
+ *  time played stays what it was; Drafting and Ready forget the run, and stay set unless the scenes give that one. */
+export function setStatus(session: Session, to: Status, now: number) {
+  if (to === "played" || to === "playing") session.status = null;
+  if (to === "played") {
+    if (session.ended !== null) return;
+    resume(session, now);
+    session.started ??= now;
+    session.ended = now;
+  } else if (to === "playing") {
+    session.started ??= now;
+    if (session.ended !== null) [session.pausedMs, session.ended] = [session.pausedMs + Math.max(0, now - session.ended), null];
+    session.pausedAt ??= now;
+  } else {
+    Object.assign(session, { started: null, ended: null, pausedAt: null, pausedMs: 0, playedScenes: null, playedSceneIds: [] });
+    session.status = to === sceneStatus(session) ? null : to;
+  }
+}
+
+/** A typed time played, `h:mm`, in ms; null when it isn't one. */
+export function parseClock(text: string): number | null {
+  const m = /^(\d{1,3}):([0-5]\d)$/.exec(text.trim());
+  return m ? (Number(m[1]) * 60 + Number(m[2])) * 60_000 : null;
+}
+
+/** Sets an ended session's time played: the pauses take up the rest, or it started earlier when that's longer. */
+export function setTimePlayed(session: Session, ms: number) {
+  if (session.started === null || session.ended === null) return;
+  const span = session.ended - session.started;
+  if (ms <= span) session.pausedMs = span - ms;
+  else [session.started, session.pausedMs] = [session.ended - ms, 0];
+}
+
+/** Moves an ended session to start at `at` (ms): its end moves with it, so the time played stays. */
+export function moveStart(session: Session, at: number) {
+  if (session.started === null || session.ended === null) return;
+  [session.ended, session.started] = [session.ended + (at - session.started), at];
+}
+
+/** A time (ms) as a `datetime-local` field's value, in local time. */
+export function localInput(ms: number): string {
+  const d = new Date(ms);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}`;
 }
 
 /** End session: marks it ended (a pause left out of the time played) with the summary as written; the notes so far

@@ -13,9 +13,11 @@ export type Scene = {
   npcIds: string[];
   encounterIds: string[];
   checklist: Check[];
+  /** Newest first. */
+  notes: LogEntry[];
 };
 
-/** A note in the live session view's log; `at`: ms. */
+/** A note on the session or a scene; `at`: ms. */
 export type LogEntry = { at: number; text: string };
 
 /** `date`: `YYYY-MM-DD`, `time`: `HH:MM`, or null; `updated`: ms, set by Rust. `started`, `ended` (ms),
@@ -31,6 +33,8 @@ export type Session = {
   previously: string;
   premise: string;
   summary: string;
+  /** Drafting or Ready set by hand, in place of the one the scenes give; only counts before the session has run. */
+  status: Status | null;
   started: number | null;
   ended: number | null;
   /** When it was paused (ms), while it is. */

@@ -14,9 +14,10 @@
   import EncounterCard from "$lib/views/encounters/EncounterCard.svelte";
   import type { EncounterCardData } from "$lib/views/encounters/card";
   import Checklist from "./Checklist.svelte";
+  import NoteList from "./NoteList.svelte";
   import LocationCard from "./LocationCard.svelte";
   import NpcCard from "./NpcCard.svelte";
-  import { ancestors, link, newLocation, treeOrder, unlink } from "./sessions";
+  import { ancestors, link, markPlayed, newLocation, treeOrder, unlink } from "./sessions";
 
   let {
     session = $bindable(),
@@ -70,7 +71,15 @@
     { id: "text", icon: "ti-message-2-check", label: t.whatHappens },
     { id: "links", icon: "ti-link", label: t.links },
     { id: "checklist", icon: "ti-list", label: t.checklist },
+    { id: "notes", icon: "ti-notes", label: t.notes },
   ] as const;
+
+  const played = $derived(session.playedSceneIds.includes(scene.id));
+  /** Ticks the scene played, or unticks it (once the session has run). */
+  function togglePlayed() {
+    if (played) unlink(session.playedSceneIds, scene.id);
+    else markPlayed(session, scene.id);
+  }
 
   let confirming = $state(false);
   /** Asks first (a check over a cross in the trash's place), with the focus on the cross. */
@@ -116,6 +125,12 @@
   <button class="btn icon ready" aria-pressed={scene.ready} aria-label={t.ready} onclick={() => (scene.ready = !scene.ready)}>
     <i class="ti ti-check" aria-hidden="true"></i>
   </button>
+  {#if session.started !== null}
+    <button class="btn played" aria-pressed={played} onclick={togglePlayed}>
+      <i class="ti ti-masks-theater" aria-hidden="true"></i>
+      {t.played}
+    </button>
+  {/if}
 </div>
 
 <!-- The trash at the bottom of the tab column asks first, in its place. -->
@@ -227,6 +242,9 @@
     {/if}
   </section>
 </div>
+{:else if current === "notes"}
+<!-- Notes stay open on a Ready scene: they're written while playing it. -->
+<NoteList bind:notes={scene.notes} label={t.notes} />
 {:else}
 <section class="block" aria-labelledby="scene-checklist">
   <div class="row">
@@ -314,7 +332,8 @@
     background: var(--color-surface-sunken);
   }
 
-  .ready[aria-pressed="true"] {
+  .ready[aria-pressed="true"],
+  .played[aria-pressed="true"] {
     border-color: var(--color-accent);
     background: var(--color-accent);
     color: var(--on-fill);

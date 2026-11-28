@@ -26,6 +26,7 @@
   import NotesPanel from "$lib/views/encounters/NotesPanel.svelte";
   import { encounterParty, rowsByKey } from "$lib/views/encounters/roster";
   import Checklist from "./Checklist.svelte";
+  import NoteList from "./NoteList.svelte";
   import SummaryDialog from "./SummaryDialog.svelte";
   import { checkCounts, clock, currentScene, endSession, markPlayed, npcSpecs, pause, resume, startOrResume, summaryDraft, takeRunAgain, timePlayed } from "./sessions";
 
@@ -107,6 +108,7 @@
     { id: "info", icon: "ti-message-2-check", label: t.info },
     { id: "location", icon: "ti-map-pin", label: t.location },
     { id: "npcs", icon: "ti-users", label: t.npcs },
+    { id: "notes", icon: "ti-notes", label: t.sceneNotes },
   ] as const;
   let tab = $state("info");
   // ---- An NPC's details, in a dialog ------------------------------------------------------------
@@ -123,10 +125,6 @@
     const next = session?.scenes[i];
     if (!session || !next) return;
     session.currentSceneId = next.id;
-  }
-
-  function log(text: string) {
-    session?.log.unshift({ at: Date.now(), text });
   }
 
   /** Shows the next scene; being shown doesn't make a scene played. */
@@ -168,16 +166,6 @@
     now = Date.now();
     if (paused) resume(session, now);
     else pause(session, now);
-  }
-
-  // ---- Notes ------------------------------------------------------------------------------------
-  let note = $state("");
-  function addNote(ev: SubmitEvent) {
-    ev.preventDefault();
-    const text = note.trim();
-    if (!text) return;
-    log(text);
-    note = "";
   }
 
   // ---- Saving: every change, at once ------------------------------------------------------------
@@ -473,6 +461,8 @@
                   </div>
                 </section>
               {/if}
+            {:else if tab === "notes"}
+              <NoteList bind:notes={scene.notes} label={t.sceneNotes} />
             {:else}
               {#if sceneNpcs.length === 0}
                 <p class="muted">{t.noNpcs}</p>
@@ -516,22 +506,7 @@
           {#if key === "checklist"}
             <Checklist bind:items={session!.checklist} placeholder="" compact locked />
           {:else if key === "notes"}
-            <form class="note-form" onsubmit={addNote}>
-              <input class="text-field" bind:value={note} maxlength="2000" autocomplete="off" placeholder={t.notePlaceholder} aria-label={t.newNote} />
-              <button class="btn" type="submit" disabled={!note.trim()}>{t.addNote}</button>
-            </form>
-            {#if session!.log.length > 0}
-              <ol class="log">
-                {#each session!.log as entry, i (i)}
-                  <li>
-                    <span class="note-text">{entry.text}</span>
-                    <button class="icon-btn" aria-label={t.removeNote(entry.text)} onclick={() => session!.log.splice(i, 1)}>
-                      <i class="ti ti-x" aria-hidden="true"></i>
-                    </button>
-                  </li>
-                {/each}
-              </ol>
-            {/if}
+            <NoteList bind:notes={session!.log} label={t.notes} />
           {:else if text}
             <p class="plain">{text}</p>
           {/if}
@@ -1263,37 +1238,6 @@
   .plain {
     margin: 0;
     white-space: pre-wrap;
-  }
-
-  .note-form {
-    display: flex;
-    gap: var(--space-2);
-  }
-
-  .note-form input {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .log {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .log li {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-2);
-  }
-
-  .note-text {
-    flex: 1;
-    min-width: 0;
-    overflow-wrap: anywhere;
   }
 
   .mono {

@@ -18,7 +18,7 @@ const MAX_NOTE_LEN: usize = 20_000;
 const MAX_LINE_LEN: usize = 200;
 /// The most scenes or checklist items a session (or a scene's checklist) can hold.
 const MAX_ENTRIES: usize = 200;
-/// The most notes a session's log holds.
+/// The most notes a session's log (or a scene's notes) holds.
 const MAX_LOG: usize = 2_000;
 
 /// A checklist item.
@@ -53,6 +53,8 @@ pub struct Scene {
     /// The campaign's encounters.
     pub encounter_ids: Vec<String>,
     pub checklist: Vec<Check>,
+    /// Notes on the scene, newest first; written while running the session or later.
+    pub notes: Vec<LogEntry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -81,6 +83,9 @@ pub struct Session {
     /// What happened, once played.
     #[serde(default)]
     pub summary: String,
+    /// Drafting or Ready, set by hand in place of the one the scenes give: only for a session not run yet.
+    #[serde(default)]
+    pub status: Option<Status>,
     /// When Run session was clicked (ms); set by the live session view.
     #[serde(default)]
     pub started: Option<u64>,
@@ -122,7 +127,7 @@ pub struct Session {
     pub updated: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
     /// No scenes, or not every scene is ready.
@@ -141,6 +146,8 @@ impl Session {
             Status::Played
         } else if self.started.is_some() {
             Status::Playing
+        } else if let Some(set) = self.status {
+            set
         } else if !self.scenes.is_empty() && self.scenes.iter().all(|s| s.ready) {
             Status::Ready
         } else {
@@ -227,6 +234,19 @@ fn check_checklist(list: &mut [Check], what: &str, problems: &mut Vec<String>) {
     }
 }
 
+/// Trims every note; a blank, too long or too many is a problem.
+fn check_notes(notes: &mut [LogEntry], what: &str, problems: &mut Vec<String>) {
+    if notes.len() > MAX_LOG {
+        problems.push(format!("{what} can hold at most {MAX_LOG} entries."));
+    }
+    for note in notes.iter_mut() {
+        note.text = note.text.trim().into();
+    }
+    if notes.iter().any(|e| e.text.is_empty() || e.text.chars().count() > MAX_NOTE_LEN) {
+        problems.push(format!("Every note in {} needs a text of at most {MAX_NOTE_LEN} characters.", what.to_lowercase()));
+    }
+}
+
 /// The ids, checked to be valid and unique.
 fn check_ids<'a>(ids: impl Iterator<Item = &'a String>, what: &str, problems: &mut Vec<String>) -> HashSet<String> {
     let mut seen = HashSet::new();
@@ -290,19 +310,14 @@ fn check(session: &mut Session) -> Result<(), StorageError> {
     check_text(&mut session.previously, MAX_NOTE_LEN, "Previously", &mut problems);
     check_text(&mut session.premise, MAX_NOTE_LEN, "The premise", &mut problems);
     check_text(&mut session.summary, MAX_NOTE_LEN, "The summary", &mut problems);
+    if matches!(session.status, Some(Status::Playing | Status::Played)) {
+        problems.push("Only Drafting or Ready can be set as the status; Run session sets the others.".into());
+    }
     check_checklist(&mut session.checklist, "the checklist", &mut problems);
 
     check_count(session.scenes.len(), "Scenes", &mut problems);
     check_ids(session.scenes.iter().map(|s| &s.id), "scene", &mut problems);
-    if session.log.len() > MAX_LOG {
-        problems.push(format!("The session notes can hold at most {MAX_LOG} entries."));
-    }
-    for entry in &mut session.log {
-        entry.text = entry.text.trim().into();
-    }
-    if session.log.iter().any(|e| e.text.is_empty() || e.text.chars().count() > MAX_NOTE_LEN) {
-        problems.push(format!("Every session note needs a text of at most {MAX_NOTE_LEN} characters."));
-    }
+    check_notes(&mut session.log, "The session notes", &mut problems);
     for scene in &mut session.scenes {
         // A scene gets its title after it's added, so an empty one is fine.
         check_text(&mut scene.title, MAX_TITLE_LEN, "A scene's title", &mut problems);
@@ -314,6 +329,7 @@ fn check(session: &mut Session) -> Result<(), StorageError> {
         check_links(&scene.npc_ids, "an NPC", &name, &mut problems);
         check_links(&scene.encounter_ids, "an encounter", &name, &mut problems);
         check_checklist(&mut scene.checklist, &format!("the checklist of {name}"), &mut problems);
+        check_notes(&mut scene.notes, &format!("The notes of {name}"), &mut problems);
     }
     if problems.is_empty() { Ok(()) } else { Err(StorageError::Invalid(problems.join(" "))) }
 }
@@ -499,6 +515,7 @@ mod tests {
             previously: String::new(),
             premise: String::new(),
             summary: String::new(),
+            status: None,
             started: None,
             ended: None,
             paused_at: None,
@@ -616,6 +633,29 @@ mod tests {
         assert_eq!((r.played_ms, r.played_scenes), (Some(60_000), Some(3)));
         let r = row(Session { paused_ms: 15_000, ..played }, &World::default());
         assert_eq!(r.played_ms, Some(45_000)); // the pauses left out
+    }
+
+    #[test]
+    fn a_status_set_by_hand_holds_until_the_session_runs() {
+        let ready = Session { scenes: vec![Scene { ready: true, ..scene("a") }], ..session(1, "A") };
+        assert_eq!(Session { status: Some(Status::Drafting), ..ready.clone() }.status(), Status::Drafting);
+        assert_eq!(Session { status: Some(Status::Ready), ..session(1, "A") }.status(), Status::Ready);
+        let running = Session { status: Some(Status::Drafting), started: Some(1), ..ready.clone() };
+        assert_eq!(running.status(), Status::Playing); // running wins
+        assert!(matches!(check(&mut Session { status: Some(Status::Played), ..ready }), Err(StorageError::Invalid(_))));
+    }
+
+    #[test]
+    fn keeps_a_scenes_notes_trimmed_and_rejects_blank_ones() {
+        let dir = temp_dir("scene-notes");
+        world_with_links(&dir);
+        let mut s = full();
+        s.scenes[1].notes = vec![LogEntry { at: 3, text: " The bridge fell ".into() }];
+        let saved = save(&dir, s, 1).unwrap();
+        assert_eq!(get(&dir, &saved.id).unwrap().scenes[1].notes, [LogEntry { at: 3, text: "The bridge fell".into() }]);
+        let mut blank = saved;
+        blank.scenes[0].notes = vec![LogEntry { at: 4, text: " ".into() }];
+        assert!(matches!(save(&dir, blank, 2), Err(StorageError::Invalid(_))));
     }
 
     #[test]

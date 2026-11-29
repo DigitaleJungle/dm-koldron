@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.10.10] - 2026-11-29
+
+### Added
+
+- Addons can store a picture for the NPC or location open in their editor tab: its portrait, a new location image or its map (`world.setPicture`, permission `world:write`).
+
+### Changed
+
+- An addon's NPC and location editor tab can use an SVG file in the addon folder as its icon.
+
 ## [0.10.9] - 2026-11-29
 
 ### Added

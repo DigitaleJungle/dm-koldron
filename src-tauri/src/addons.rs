@@ -13,7 +13,7 @@ pub const API: u32 = 1;
 pub const MANIFEST: &str = "addon.json";
 /// The Settings sections an addon may add a panel to.
 const SETTINGS_SECTIONS: [&str; 3] = ["rules", "library", "integrations"];
-const PERMISSIONS: [&str; 10] = ["packs:read", "packs:write", "characters:write", "folders:read", "folders:write", "files:read", "secrets", "search", "campaigns:read", "homebrew"];
+const PERMISSIONS: [&str; 11] = ["packs:read", "packs:write", "characters:write", "folders:read", "folders:write", "files:read", "secrets", "search", "campaigns:read", "homebrew", "world:write"];
 /// The longest label an addon's Add character item, Library tab, Home widget or campaign screen may have.
 const MAX_LABEL: usize = 40;
 /// The largest SVG file a campaign screen's `icon` may be.
@@ -55,7 +55,7 @@ pub struct Manifest {
 #[serde(deny_unknown_fields)]
 pub struct WorldTab {
     pub label: String,
-    /// The name of one of the app's icons (Tabler's), e.g. `world`.
+    /// A Tabler icon's name, e.g. `world`, or an .svg file in the addon folder.
     pub icon: String,
     /// The page, relative to the addon folder.
     pub entry: String,
@@ -251,39 +251,37 @@ fn check(m: &Manifest, folder: &Path, folder_name: &str) -> Vec<String> {
     if let Some(screen) = &m.campaign {
         check_label("campaign", &screen.label, &mut errors);
         check_page("campaign", &screen.entry, folder, &mut errors);
-        if screen.icon.ends_with(".svg") {
-            match fs::metadata(folder.join(&screen.icon)) {
-                _ if !safe_path(&screen.icon) => errors.push(format!("campaign: the icon \"{}\" must be an .svg file inside the addon folder.", screen.icon)),
-                Ok(meta) if meta.is_file() && meta.len() <= MAX_ICON_BYTES => {}
-                Ok(meta) if meta.is_file() => errors.push(format!("campaign: the icon \"{}\" is larger than {} KB.", screen.icon, MAX_ICON_BYTES / 1024)),
-                _ => errors.push(format!("campaign: the icon \"{}\" doesn't exist.", screen.icon)),
-            }
-        } else if !icon_name(&screen.icon) {
-            errors.push(format!("campaign: the icon \"{}\" must be an icon name (lowercase letters, digits and dashes) or an .svg file.", screen.icon));
-        }
+        check_icon("campaign", &screen.icon, folder, &mut errors);
     }
     if let Some(tab) = &m.world {
         check_label("world", &tab.label, &mut errors);
         check_page("world", &tab.entry, folder, &mut errors);
-        if !icon_name(&tab.icon) {
-            errors.push(format!("world: the icon \"{}\" must be an icon name (lowercase letters, digits and dashes).", tab.icon));
-        }
+        check_icon("world", &tab.icon, folder, &mut errors);
     }
     errors
 }
 
-/// A Tabler icon's name, e.g. `map-2`.
-fn icon_name(icon: &str) -> bool {
-    !icon.is_empty() && icon.len() <= 64 && icon.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+/// `icon` must be a Tabler icon's name (e.g. `map-2`) or a small .svg file inside the addon folder.
+fn check_icon(field: &str, icon: &str, folder: &Path, errors: &mut Vec<String>) {
+    if icon.ends_with(".svg") {
+        match fs::metadata(folder.join(icon)) {
+            _ if !safe_path(icon) => errors.push(format!("{field}: the icon \"{icon}\" must be an .svg file inside the addon folder.")),
+            Ok(meta) if meta.is_file() && meta.len() <= MAX_ICON_BYTES => {}
+            Ok(meta) if meta.is_file() => errors.push(format!("{field}: the icon \"{icon}\" is larger than {} KB.", MAX_ICON_BYTES / 1024)),
+            _ => errors.push(format!("{field}: the icon \"{icon}\" doesn't exist.")),
+        }
+    } else if icon.is_empty() || icon.len() > 64 || !icon.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
+        errors.push(format!("{field}: the icon \"{icon}\" must be an icon name (lowercase letters, digits and dashes) or an .svg file."));
+    }
 }
 
-/// The text of a campaign screen's SVG icon (an `icon` ending in `.svg`, checked when the addon loaded); `None` for an
-/// icon name, or a file that changed since into something that isn't a small SVG.
-pub fn svg_icon(folder: &Path, screen: &CampaignScreen) -> Option<String> {
-    if !screen.icon.ends_with(".svg") || !safe_path(&screen.icon) {
+/// The text of an SVG icon (an `icon` ending in `.svg`, checked when the addon loaded); `None` for an icon name, or a
+/// file that changed since into something that isn't a small SVG.
+pub fn svg_icon(folder: &Path, icon: &str) -> Option<String> {
+    if !icon.ends_with(".svg") || !safe_path(icon) {
         return None;
     }
-    let text = fs::read_to_string(folder.join(&screen.icon)).ok()?;
+    let text = fs::read_to_string(folder.join(icon)).ok()?;
     (text.len() as u64 <= MAX_ICON_BYTES && text.contains("<svg")).then_some(text)
 }
 
@@ -334,7 +332,7 @@ mod tests {
     fn manifest(id: &str) -> serde_json::Value {
         serde_json::json!({
             "api": API, "id": id, "name": "Importer", "version": "1.0.0", "license": "MIT",
-            "permissions": ["packs:read", "packs:write", "characters:write", "folders:read", "folders:write", "files:read", "secrets", "campaigns:read", "homebrew", "net:api.github.com", "links:github.com"],
+            "permissions": ["packs:read", "packs:write", "characters:write", "folders:read", "folders:write", "files:read", "secrets", "campaigns:read", "homebrew", "world:write", "net:api.github.com", "links:github.com"],
             "settings": [{ "section": "rules", "entry": "ui/settings.html" }, { "section": "integrations", "entry": "ui/settings.html", "label": "Service" }],
             "characters": { "label": "Sync", "entry": "ui/settings.html", "owns": ["currentHp"] },
             "background": "ui/settings.html",
@@ -381,19 +379,21 @@ mod tests {
     }
 
     #[test]
-    fn a_campaign_screen_icon_may_be_a_small_svg_file_inside_the_addon() {
+    fn an_icon_may_be_a_small_svg_file_inside_the_addon() {
         let dir = temp_dir("svg");
         let mut m = manifest("importer");
         m["campaign"]["icon"] = "ui/mark.svg".into();
+        m["world"]["icon"] = "ui/mark.svg".into();
         write_addon(&dir, "importer", m.clone());
         fs::write(dir.join("importer/ui/mark.svg"), r#"<svg viewBox="0 0 16 12"><path d="M0 0h16v12z"/></svg>"#).unwrap();
         let (addons, invalid) = load_dir(&dir).unwrap();
         assert!(invalid.is_empty(), "{invalid:?}");
         let screen = addons[0].manifest.campaign.as_ref().unwrap();
-        assert!(svg_icon(&addons[0].folder, screen).is_some_and(|svg| svg.starts_with("<svg")));
+        assert!(svg_icon(&addons[0].folder, &screen.icon).is_some_and(|svg| svg.starts_with("<svg")));
+        assert!(svg_icon(&addons[0].folder, &addons[0].manifest.world.as_ref().unwrap().icon).is_some());
         // Not a picture any more: no icon, the screen still loads.
         fs::write(dir.join("importer/ui/mark.svg"), "hello").unwrap();
-        assert_eq!(svg_icon(&addons[0].folder, screen), None);
+        assert_eq!(svg_icon(&addons[0].folder, &screen.icon), None);
 
         for (icon, error) in [("../mark.svg", "inside the addon folder"), ("ui/missing.svg", "doesn't exist"), ("ui/big.svg", "larger than 16 KB")] {
             let dir = temp_dir("svg-bad");

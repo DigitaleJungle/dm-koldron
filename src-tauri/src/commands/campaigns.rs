@@ -16,7 +16,7 @@ const MAX_NAME_LEN: usize = 100;
 /// The picture is stored as `picture.jpg`, shrunk so its longest side is at most this many pixels.
 const PICTURE_FILE: &str = "picture.jpg";
 const PICTURE_MAX_SIDE: u32 = 1280;
-const MAX_PICTURE_LEN: u64 = 20 * 1024 * 1024;
+pub const MAX_PICTURE_LEN: u64 = 20 * 1024 * 1024;
 
 /// A picture file. `version` (when it was written, in ms) changes when it's replaced, so the window shows the new one.
 #[derive(Debug, Clone, PartialEq, Serialize)]

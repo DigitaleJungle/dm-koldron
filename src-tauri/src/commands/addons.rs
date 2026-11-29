@@ -128,6 +128,8 @@ pub struct AddonSummary {
     /// The text of the `campaign` screen's icon when it's an SVG file in the addon folder.
     pub campaign_icon_svg: Option<String>,
     pub world: Option<crate::addons::WorldTab>,
+    /// The text of the `world` tab's icon when it's an SVG file in the addon folder.
+    pub world_icon_svg: Option<String>,
     /// The campaigns the addon showed (true) or hid (false) its `campaign` screen in; others follow the manifest's
     /// `visible`.
     pub campaign_visibility: BTreeMap<String, bool>,
@@ -160,7 +162,8 @@ fn summary(addon: &Addon, data: &Path) -> AddonSummary {
         library: m.library.clone(),
         home: m.home.clone(),
         campaign: m.campaign.clone(),
-        campaign_icon_svg: m.campaign.as_ref().and_then(|c| crate::addons::svg_icon(&addon.folder, c)),
+        campaign_icon_svg: m.campaign.as_ref().and_then(|c| crate::addons::svg_icon(&addon.folder, &c.icon)),
+        world_icon_svg: m.world.as_ref().and_then(|w| crate::addons::svg_icon(&addon.folder, &w.icon)),
         world: m.world.clone(),
         campaign_visibility: campaign_visibility(data, &m.id),
         library_visible: library_visible(data, &m.id),
@@ -199,6 +202,7 @@ fn summaries_of(on_disk: &Loaded, running: &[Addon], data: &Path) -> Vec<AddonSu
         campaign: None,
         campaign_icon_svg: None,
         world: None,
+        world_icon_svg: None,
         campaign_visibility: BTreeMap::new(),
         library_visible: true,
         errors: capped(&i.errors),
@@ -1374,6 +1378,38 @@ pub async fn addon_homebrew_picture(app: AppHandle, request: ipc::Request<'_>) -
     blocking(move || {
         require(self::addon(&app, &addon)?, "homebrew")?;
         crate::commands::homebrew::keep_picture(&app, &book, &bytes)
+    })
+    .await
+}
+
+/// `world.setPicture`, the app's side: the addon may (`world:write`), and the picture (the raw body; the campaign,
+/// `kind`, entry id and `slot` in headers) becomes an NPC's portrait, or is added to a location's images or becomes its
+/// map, as one the DM picks. The window adds an image's `name` to the location.
+#[tauri::command]
+pub async fn addon_set_world_picture(app: AppHandle, request: ipc::Request<'_>) -> Result<crate::commands::world::StoredImage, StorageError> {
+    use crate::commands::campaigns::Picture;
+    use crate::commands::world::{add_image, set_map, set_portrait, Source, StoredImage};
+    let header = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_string);
+    let (Some(addon), Some(campaign), Some(kind), Some(id), Some(slot)) = (header("addon"), header("campaign"), header("kind"), header("id"), header("slot")) else {
+        return Err(StorageError::Invalid("A world picture needs its addon, campaign, kind, id and slot.".into()));
+    };
+    let ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(StorageError::Invalid("A world picture needs its bytes as the raw body.".into()));
+    };
+    let bytes = bytes.clone();
+    blocking(move || {
+        require(self::addon(&app, &addon)?, "world:write")?;
+        let dir = active_dir(&dirs(&app)?, &campaign)?;
+        let source = Source::Bytes(&bytes);
+        let stored = |file: &str, picture: Option<Picture>| {
+            picture.map(|picture| StoredImage { name: file.into(), picture }).ok_or_else(|| StorageError::Io("The picture wasn't stored.".into()))
+        };
+        match (kind.as_str(), slot.as_str()) {
+            ("npc", "portrait") => stored("portrait.jpg", set_portrait(&dir, &id, Some(source))?),
+            ("location", "map") => stored("map.jpg", set_map(&dir, &id, Some(source))?),
+            ("location", "image") => add_image(&dir, &id, source, now_ms()),
+            _ => Err(StorageError::Invalid(format!("A {kind} has no \"{slot}\" picture."))),
+        }
     })
     .await
 }

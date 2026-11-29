@@ -25,6 +25,7 @@
     panel,
     onopenlibrary,
     onopencampaignscreen,
+    onworldpicture,
     onheight,
     besideHomebrew = false,
   }: {
@@ -47,6 +48,8 @@
     /** Only the Start screen, search preview, Home widget and world pages: `ui.openCampaignScreen` opens the addon's campaign
      * screen in a campaign at a state. */
     onopencampaignscreen?: (campaign: string, state: string | null) => Promise<void>;
+    /** Only the world page: `world.setPicture` stores a picture for the NPC or location open. */
+    onworldpicture?: (campaign: string, kind: string, id: string, slot: string, bytes: Uint8Array) => Promise<void>;
     /** Hears the height the page asks for (`ui.setHeight`). */
     onheight?: (px: number) => void;
     /** Only the addon's Library tab page: `homebrew.openDraft` opens the form beside it. */
@@ -136,6 +139,10 @@
         if (!onopencampaignscreen) throw new Error("ui.openCampaignScreen works only from the Start screen, search preview, Home widget or world page.");
         if (!campaignScreenShown(addon, campaign)) throw new Error(`${addon.name}'s campaign screen isn't shown in that campaign.`);
         await onopencampaignscreen(campaign, state);
+      },
+      worldPicture: async (campaign: string, kind: string, id: string, slot: string, bytes: Uint8Array) => {
+        if (!onworldpicture) throw new Error("world.setPicture works only from the world page.");
+        await onworldpicture(campaign, kind, id, slot, bytes);
       },
       openHomebrewBeside: (kind: string, draft: Record<string, unknown>) => {
         if (!besideHomebrew) throw new Error("A homebrew form opens beside the addon's Library tab only.");

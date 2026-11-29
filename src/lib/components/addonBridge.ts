@@ -77,6 +77,9 @@ export type FrameHost = {
   /** `ui.openCampaignScreen`: opens the addon's campaign screen in a campaign at a state. Only its Start, preview,
    * Home and world pages can, and only where that screen is shown. */
   openCampaignScreen: (campaign: string, state: string | null) => Promise<void>;
+  /** `world.setPicture`: stores a picture for the NPC or location open in the editor. Only its `world` page's host can;
+   *  others throw. */
+  worldPicture: (campaign: string, kind: string, id: string, slot: string, bytes: Uint8Array) => Promise<void>;
   /** `homebrew.openDraft`, checked: opens the Homebrew form for a new chapter (`rules`) or entry of `kind`, filled
    *  with `draft`, beside the addon's Library tab. Only that page's host can; others throw. */
   openHomebrewBeside: (kind: string, draft: Record<string, unknown>) => void;
@@ -235,6 +238,13 @@ export async function answer(addon: string, call: string, args: unknown[], host:
       // Kept for the book the form had; another picked meanwhile doesn't have it.
       if (host.homebrewBeside()?.book !== open.book) throw new Error("The form's book changed. Select the picture again.");
       host.fillHomebrew({ image }, true);
+      return null;
+    }
+    case "world.setPicture": {
+      const [campaign, kind, id, slot, bytes] = args;
+      if (![campaign, kind, id, slot].every((a) => typeof a === "string")) throw new Error("world.setPicture needs a campaign, kind, id and slot.");
+      if (!(bytes instanceof ArrayBuffer)) throw new Error("world.setPicture needs the picture as an ArrayBuffer.");
+      await host.worldPicture(campaign as string, kind as string, id as string, slot as string, new Uint8Array(bytes));
       return null;
     }
     case "characters.list":

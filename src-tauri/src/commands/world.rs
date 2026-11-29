@@ -4,7 +4,7 @@
 //! A location's pictures (its images and its map) are files in `locations/<id>/`, an NPC's portrait is
 //! `npcs/<id>/portrait.jpg`, each stored as soon as it's chosen.
 
-use crate::commands::campaigns::{active_dir, dirs, now_ms, picture_at, store_picture, Picture};
+use crate::commands::campaigns::{active_dir, dirs, now_ms, picture_at, store_picture, store_picture_bytes, Picture, MAX_PICTURE_LEN};
 use crate::commands::encounters::{check_pins, Pin, MAP_MAX_SIDE};
 use crate::commands::sessions::{self, Session};
 use crate::storage::{blocking, check_id, lock_update, to_json, write_atomic, StorageError};
@@ -194,7 +194,7 @@ fn clean_pictures(campaign_dir: &Path, world: &World) -> Result<(), StorageError
 }
 
 /// Stores the picture file at `source` as a new image of the location (which needn't be saved yet).
-pub fn add_image(campaign_dir: &Path, location: &str, source: &Path, now: u64) -> Result<StoredImage, StorageError> {
+pub fn add_image(campaign_dir: &Path, location: &str, source: Source, now: u64) -> Result<StoredImage, StorageError> {
     check_id(location, "location")?;
     let dir = pictures_dir(campaign_dir, location);
     let (mut name, mut n) = (format!("{now:x}.jpg"), 1);
@@ -202,26 +202,41 @@ pub fn add_image(campaign_dir: &Path, location: &str, source: &Path, now: u64) -
         n += 1;
         name = format!("{now:x}-{n}.jpg");
     }
-    store_picture(source, MAP_MAX_SIDE, &dir.join(&name))?;
+    store(source, &dir.join(&name))?;
     let picture = picture_at(&dir.join(&name)).ok_or_else(|| StorageError::Io("The image wasn't stored.".into()))?;
     Ok(StoredImage { name, picture })
 }
 
-/// Makes the picture file at `source` the location's map, or removes it (none).
-pub fn set_map(campaign_dir: &Path, location: &str, source: Option<&Path>) -> Result<Option<Picture>, StorageError> {
+/// Makes `source` the location's map, or removes it (none).
+pub fn set_map(campaign_dir: &Path, location: &str, source: Option<Source>) -> Result<Option<Picture>, StorageError> {
     check_id(location, "location")?;
     set_picture(&pictures_dir(campaign_dir, location).join(MAP_FILE), source)
 }
 
-/// Makes the picture file at `source` the NPC's portrait, or removes it (none).
-pub fn set_portrait(campaign_dir: &Path, npc: &str, source: Option<&Path>) -> Result<Option<Picture>, StorageError> {
+/// Makes `source` the NPC's portrait, or removes it (none).
+pub fn set_portrait(campaign_dir: &Path, npc: &str, source: Option<Source>) -> Result<Option<Picture>, StorageError> {
     check_id(npc, "NPC")?;
     set_picture(&portrait_path(campaign_dir, npc), source)
 }
 
-fn set_picture(path: &Path, source: Option<&Path>) -> Result<Option<Picture>, StorageError> {
+/// A picture to store: a file the DM chose, or an addon's bytes (`world.setPicture`).
+pub enum Source<'a> {
+    File(&'a Path),
+    Bytes(&'a [u8]),
+}
+
+/// Stores `source` at `to`, shrunk as a map is; at most 20 MB either way.
+fn store(source: Source, to: &Path) -> Result<(), StorageError> {
     match source {
-        Some(source) => store_picture(source, MAP_MAX_SIDE, path)?,
+        Source::File(file) => store_picture(file, MAP_MAX_SIDE, to),
+        Source::Bytes(bytes) if bytes.len() as u64 > MAX_PICTURE_LEN => Err(StorageError::Invalid(format!("The picture must be at most {} MB.", MAX_PICTURE_LEN / 1024 / 1024))),
+        Source::Bytes(bytes) => store_picture_bytes(bytes, MAP_MAX_SIDE, to),
+    }
+}
+
+fn set_picture(path: &Path, source: Option<Source>) -> Result<Option<Picture>, StorageError> {
+    match source {
+        Some(source) => store(source, path)?,
         None => match fs::remove_file(path) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
             _ => {}
@@ -457,19 +472,19 @@ pub async fn get_world(app: AppHandle, campaign: String) -> Result<World, Storag
 /// `path`: the picture the DM chose.
 #[tauri::command]
 pub async fn add_location_image(app: AppHandle, campaign: String, location: String, path: String) -> Result<StoredImage, StorageError> {
-    blocking(move || add_image(&active_dir(&dirs(&app)?, &campaign)?, &location, Path::new(&path), now_ms())).await
+    blocking(move || add_image(&active_dir(&dirs(&app)?, &campaign)?, &location, Source::File(Path::new(&path)), now_ms())).await
 }
 
 /// `path`: the picture the DM chose, or none to remove the portrait.
 #[tauri::command]
 pub async fn set_npc_portrait(app: AppHandle, campaign: String, npc: String, path: Option<String>) -> Result<Option<Picture>, StorageError> {
-    blocking(move || set_portrait(&active_dir(&dirs(&app)?, &campaign)?, &npc, path.as_deref().map(Path::new))).await
+    blocking(move || set_portrait(&active_dir(&dirs(&app)?, &campaign)?, &npc, path.as_deref().map(|p| Source::File(Path::new(p))))).await
 }
 
 /// `path`: the picture the DM chose, or none to remove the map.
 #[tauri::command]
 pub async fn set_location_map(app: AppHandle, campaign: String, location: String, path: Option<String>) -> Result<Option<Picture>, StorageError> {
-    blocking(move || set_map(&active_dir(&dirs(&app)?, &campaign)?, &location, path.as_deref().map(Path::new))).await
+    blocking(move || set_map(&active_dir(&dirs(&app)?, &campaign)?, &location, path.as_deref().map(|p| Source::File(Path::new(p))))).await
 }
 
 #[tauri::command]
@@ -650,16 +665,19 @@ mod tests {
         let dir = temp_dir("pictures");
         let png = dir.join("pic.png");
         image::RgbImage::new(4000, 1000).save(&png).unwrap();
-        let first = add_image(&dir, "inn", &png, 10).unwrap();
-        let second = add_image(&dir, "inn", &png, 10).unwrap(); // the same moment: its own name
+        let first = add_image(&dir, "inn", Source::File(&png), 10).unwrap();
+        let second = add_image(&dir, "inn", Source::File(&png), 10).unwrap(); // the same moment: its own name
         assert_ne!(first.name, second.name);
         let stored = image::open(&first.picture.path).unwrap();
         assert_eq!((stored.width(), stored.height()), (MAP_MAX_SIDE, 512));
-        assert!(set_map(&dir, "inn", Some(&png)).unwrap().is_some());
-        assert!(set_portrait(&dir, "wenna", Some(&png)).unwrap().is_some());
-        set_portrait(&dir, "gone", Some(&png)).unwrap();
-        add_image(&dir, "gone", &png, 11).unwrap();
-        assert!(matches!(add_image(&dir, "../x", &png, 12), Err(StorageError::Invalid(_))));
+        assert!(set_map(&dir, "inn", Some(Source::File(&png))).unwrap().is_some());
+        assert!(set_portrait(&dir, "wenna", Some(Source::File(&png))).unwrap().is_some());
+        // An addon's bytes are stored the same way; bytes that aren't a picture are refused.
+        assert!(set_portrait(&dir, "wenna", Some(Source::Bytes(&fs::read(&png).unwrap()))).unwrap().is_some());
+        assert!(matches!(set_map(&dir, "inn", Some(Source::Bytes(b"hello"))), Err(StorageError::Invalid(_))));
+        set_portrait(&dir, "gone", Some(Source::File(&png))).unwrap();
+        add_image(&dir, "gone", Source::File(&png), 11).unwrap();
+        assert!(matches!(add_image(&dir, "../x", Source::File(&png), 12), Err(StorageError::Invalid(_))));
 
         // Only the first image was kept; the "gone" location never saved.
         let world = World { locations: vec![Location { images: vec![first.name.clone()], ..loc("inn", None) }], npcs: vec![npc("wenna", "Wenna", "")], ..World::default() };

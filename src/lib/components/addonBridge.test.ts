@@ -31,7 +31,7 @@ vi.mock("$lib/api/addons", () => ({
 import { addonFetch, addonHomebrewDraft, addonHomebrewPicture, addonPutImages, addonReadOpened, addonOpenExternal, addonSetCampaignVisible, addonPutFile, addonSecretSet, addonSetSearch, addonSetCharacterPicture, addonSetLibraryVisible, addonStorageSet } from "$lib/api/addons";
 import { answer, isCall } from "./addonBridge";
 
-const host = () => ({ hidden: false, campaignVisible: vi.fn(), setHeight: vi.fn(), packsChanged: vi.fn(), packProgress: vi.fn(), charactersChanged: vi.fn(), theme: () => "dark", close: vi.fn(), notify: vi.fn(), navigate: vi.fn(async () => {}), libraryVisible: vi.fn(), sidebarButton: vi.fn(), unsaved: vi.fn(), settingsDone: vi.fn(), openLibrary: vi.fn(async () => {}), openCampaignScreen: vi.fn(async () => {}), openHomebrewBeside: vi.fn(), homebrewBeside: vi.fn((): { book: string; kind: string } | null => null), fillHomebrew: vi.fn() });
+const host = () => ({ hidden: false, campaignVisible: vi.fn(), setHeight: vi.fn(), packsChanged: vi.fn(), packProgress: vi.fn(), charactersChanged: vi.fn(), theme: () => "dark", close: vi.fn(), notify: vi.fn(), navigate: vi.fn(async () => {}), libraryVisible: vi.fn(), sidebarButton: vi.fn(), unsaved: vi.fn(), settingsDone: vi.fn(), openLibrary: vi.fn(async () => {}), openCampaignScreen: vi.fn(async () => {}), openHomebrewBeside: vi.fn(), homebrewBeside: vi.fn((): { book: string; kind: string } | null => null), fillHomebrew: vi.fn(), worldPicture: vi.fn(async () => {}) });
 
 describe("addon bridge", () => {
   beforeEach(() => vi.clearAllMocks());
@@ -173,6 +173,11 @@ describe("addon bridge", () => {
     h.homebrewBeside.mockReturnValue({ book: "", kind: "spells" });
     await expect(answer("a", "homebrew.setPicture", [new Uint8Array([1]).buffer], h)).rejects.toThrow("no homebrew book yet");
     await expect(answer("a", "homebrew.setPicture", ["png"], h)).rejects.toThrow("ArrayBuffer");
+    // world.setPicture: handed to the world page's host, which checks the entry.
+    await answer("a", "world.setPicture", ["c1", "npc", "n1", "portrait", new Uint8Array([3]).buffer], h);
+    expect(h.worldPicture).toHaveBeenCalledWith("c1", "npc", "n1", "portrait", new Uint8Array([3]));
+    await expect(answer("a", "world.setPicture", ["c1", "npc", "n1", "portrait", "png"], h)).rejects.toThrow("ArrayBuffer");
+    await expect(answer("a", "world.setPicture", ["c1", "npc", 5, "portrait", new ArrayBuffer(1)], h)).rejects.toThrow("kind, id and slot");
     await expect(answer("a", "ui.openLibrary", [5], h)).rejects.toThrow("string or null");
     await answer("a", "ui.openCampaignScreen", ["c1", "p=mill"], h);
     await answer("a", "ui.openCampaignScreen", ["c1"], h);

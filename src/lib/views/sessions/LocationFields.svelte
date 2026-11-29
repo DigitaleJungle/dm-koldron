@@ -4,7 +4,7 @@
   // larger with previous and next), its map (the encounter map: a picture with pins, filling the panel) and its linked
   // NPCs (chips and a "+ Link" dropdown). Images and the map are stored as soon as they're chosen; the rest saves with
   // the world. The open tab is kept when another location opens.
-  import { choosePictureFile, pictureSrc } from "$lib/api/campaigns";
+  import { choosePictureFile, pictureSrc, type Picture } from "$lib/api/campaigns";
   import { errorMessage } from "$lib/api/storage";
   import { addLocationImage, setLocationMap, type Location, type World } from "$lib/api/world";
   import RichText from "$lib/components/RichText.svelte";
@@ -77,6 +77,15 @@
   // ---- Map: stored at once, as an encounter's --------------------------------------------------------
   async function setMap(path: string | null) {
     location.map = await setLocationMap(campaign, location.id, path);
+  }
+
+  /** A picture the addon's tab stored: the map, or a new image. */
+  function addonPicture(slot: string, stored: { name: string; picture: Picture }) {
+    if (slot === "map") location.map = stored.picture;
+    else {
+      location.images.push(stored.name);
+      (location.pictures ??= []).push(stored.picture);
+    }
   }
 
   // ---- Linked NPCs -------------------------------------------------------------------------------
@@ -201,7 +210,7 @@
   </div>
 </section>
 {:else if addon}
-<AddonTab {addon} kind="location" entry={location} />
+<AddonTab {addon} kind="location" entry={location} onpicture={addonPicture} />
 {:else}
 <section class="part">
   <label for="npcs-{location.id}" class="small-label">{t.npcs}</label>

@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { Picture } from "./campaigns";
 import type { Character } from "./characters";
 import type { PackSummary } from "./packs";
 
@@ -31,9 +32,10 @@ export type AddonSummary = {
    * `sidebar`: the campaign header can hide its side column (`sidebarHidden` in the page's context). */
   campaign: { label: string; icon: string; entry: string; sidebar: boolean; visible: boolean } | null;
   campaignIconSvg: string | null;
-  /** A tab in the NPC and location editors labelled `label` with the Tabler icon `icon`, showing `entry`
-   * (`{ campaign, kind, id, name }` in its context). */
+  /** A tab in the NPC and location editors labelled `label` with the icon `icon` (a Tabler name, or an .svg file in the
+   * addon folder: its text is `worldIconSvg`), showing `entry` (`{ campaign, kind, id, name }` in its context). */
   world: { label: string; icon: string; entry: string } | null;
+  worldIconSvg: string | null;
   /** The campaigns the addon showed (true) or hid (false) that screen in (`campaign.setVisible`); others follow its
    * `visible`. */
   campaignVisibility: Record<string, boolean>;
@@ -275,6 +277,13 @@ export function addonCampaigns(addon: string): Promise<AddonCampaign[]> {
  *  book and returns its name. The bytes go as the raw body. */
 export function addonHomebrewPicture(addon: string, book: string, bytes: Uint8Array): Promise<string> {
   return invoke("addon_homebrew_picture", bytes, { headers: { addon, book } });
+}
+
+/** `world.setPicture`, checked in Rust (the addon may, 20 MB at most, a picture): stores the picture as the NPC's
+ *  portrait (`slot` "portrait"), or a location's new image ("image": add its `name` to the location) or map ("map").
+ *  The bytes go as the raw body. */
+export function addonSetWorldPicture(addon: string, campaign: string, kind: string, id: string, slot: string, bytes: Uint8Array): Promise<{ name: string; picture: Picture }> {
+  return invoke("addon_set_world_picture", bytes, { headers: { addon, campaign, kind, id, slot } });
 }
 
 /** `homebrew.openDraft`, checked in Rust: the addon may, and the draft can be opened. */

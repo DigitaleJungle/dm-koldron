@@ -62,6 +62,7 @@ pub fn run() {
             commands::addons::addon_characters,
             commands::addons::addon_save_character,
             commands::addons::addon_set_character_picture,
+            commands::addons::addon_set_world_picture,
             commands::addons::addon_folders,
             commands::addons::addon_add_folder,
             commands::addons::addon_remove_folder,

@@ -6,7 +6,8 @@
   // panel padding (--space-5) the column reaches out over.
   import type { Snippet } from "svelte";
 
-  type Tab = { id: string; icon: string; label: string };
+  /** `mask`: an addon's SVG icon as a CSS image, drawn in the text colour in place of `icon`. */
+  type Tab = { id: string; icon: string; label: string; mask?: string };
 
   let {
     tabs,
@@ -57,7 +58,13 @@
           onclick={() => (current = tab.id)}
           onkeydown={(ev) => onkey(ev, i)}
         >
-          <span class="hex"><i class="ti {tab.icon}" aria-hidden="true"></i></span>
+          <span class="hex">
+            {#if tab.mask}
+              <i class="ti svg-icon" style:mask-image={tab.mask} aria-hidden="true"></i>
+            {:else}
+              <i class="ti {tab.icon}" aria-hidden="true"></i>
+            {/if}
+          </span>
         </button>
       {/each}
     </div>
@@ -130,6 +137,16 @@
     color: var(--color-text-muted);
     font-size: var(--icon-size);
     clip-path: polygon(0 0, 75% 0, 100% 50%, 75% 100%, 0 100%);
+  }
+
+  /* An addon's SVG icon, in the text colour like the others. */
+  .svg-icon {
+    width: 1em;
+    height: 1em;
+    background: currentColor;
+    mask-repeat: no-repeat;
+    mask-position: center;
+    mask-size: contain;
   }
 
   /* Inside the button: at the panel's edge, a ring outside it would be cut off by the scrolling column. */

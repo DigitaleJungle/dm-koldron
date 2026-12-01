@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.10.11] - 2026-12-01
+
+### Changed
+
+- Run encounter: HP and AC numbers in the initiative list and the active combatant's bar are larger.
+
 ## [0.10.10] - 2026-11-29
 
 ### Added

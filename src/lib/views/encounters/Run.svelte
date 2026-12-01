@@ -1257,6 +1257,7 @@
     flex: none;
     align-items: center;
     gap: var(--space-1);
+    font-size: var(--text-lg);
   }
 
   /* The lines under a row's name start under it, past the initiative. */
@@ -1274,6 +1275,7 @@
 
   .hp-text {
     min-width: var(--space-10);
+    font-size: var(--text-lg);
   }
 
   .hp-line .hp-bar {

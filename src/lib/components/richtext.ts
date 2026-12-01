@@ -1,14 +1,15 @@
 // Rich text notes are stored as a small subset of HTML. Everything else is taken out before it's shown or saved.
 // The strict Content Security Policy already blocks scripts and inline event handlers; this keeps the markup tidy too.
-// A tag (typed with @) is an <a> naming a Catalog entry or a character by data attributes only; its address is made
-// from those when it's shown, so a stored note never carries a link of its own.
+// A tag (typed with @) is an <a> naming a Catalog entry, a character, or a campaign's NPC or location by data attributes
+// only; its address is made from those when it's shown, so a stored note never carries a link of its own (an NPC or
+// location tag has none: it only shows its card).
 import type { SearchHit } from "$lib/api/search";
-import { hitAddress } from "$lib/views/search/search";
+import { hitAddress, isWorldTag } from "$lib/views/search/search";
 
 /** Tags kept (without any attributes); other elements are replaced by their content, these are dropped with theirs. */
 const KEEP = new Set(["P", "DIV", "BR", "B", "STRONG", "I", "EM", "U", "H2", "H3", "H4", "UL", "OL", "LI", "A", "BLOCKQUOTE", "TABLE", "THEAD", "TBODY", "TR", "TH", "TD"]);
 const DROP = new Set(["SCRIPT", "STYLE", "TEMPLATE", "IFRAME", "OBJECT", "SVG", "MATH", "HEAD", "TITLE"]);
-/** A tag's attributes: what it is, its pack, its index, and a character's campaign. */
+/** A tag's attributes: what it is, its pack, its index, and the campaign of a character, NPC or location. */
 const TAG_FIELDS = ["kind", "pack", "index", "campaign"] as const;
 const SAFE = /^[A-Za-z0-9_.-]{1,100}$/;
 /** A table cell keeps how many columns and rows it spans (merged cells) and its column widths, nothing else. */
@@ -33,8 +34,8 @@ export function toHtml(value: string): string {
 function tagOf(a: Element): Tag | null {
   const [kind, pack, index, campaign] = TAG_FIELDS.map((f) => a.getAttribute(`data-${f}`));
   const ok = (v: string | null) => v === null || SAFE.test(v);
-  // A character lives in a campaign, so its tag needs one.
-  const valid = kind && index && SAFE.test(kind) && SAFE.test(index) && ok(pack) && ok(campaign) && (kind !== "characters" || campaign);
+  // A character, NPC or location lives in a campaign, so its tag needs one.
+  const valid = kind && index && SAFE.test(kind) && SAFE.test(index) && ok(pack) && ok(campaign) && ((kind !== "characters" && !isWorldTag(kind)) || campaign);
   return valid ? { kind, pack: pack ?? "", index, campaign } : null;
 }
 
@@ -79,7 +80,9 @@ export function cleanHtml(value: string, { links = false, base }: { links?: bool
       }
       if (tag) {
         TAG_FIELDS.forEach((f) => tag[f] && child.setAttribute(`data-${f}`, tag[f]!));
-        if (links) child.setAttribute("href", tagAddress(tag, base));
+        // Shown: a link to open it; an NPC or location only takes the focus, for its card.
+        if (links && isWorldTag(tag.kind)) child.setAttribute("tabindex", "0");
+        else if (links) child.setAttribute("href", tagAddress(tag, base));
       }
     }
   };
@@ -90,6 +93,19 @@ export function cleanHtml(value: string, { links = false, base }: { links?: bool
   while (walker.nextNode()) comments.push(walker.currentNode);
   comments.forEach((c) => c.parentNode?.removeChild(c));
   return doc.body.innerHTML;
+}
+
+/** The tags in a note, each once (by what it names), in the order they first appear, with their text. */
+export function tagsIn(value: string): (Tag & { label: string })[] {
+  const doc = new DOMParser().parseFromString(`<body>${cleanHtml(value)}</body>`, "text/html");
+  const seen = new Set<string>();
+  return [...doc.querySelectorAll("a[data-kind]")].flatMap((a) => {
+    const tag = tagOf(a);
+    const key = tag && `${tag.kind}/${tag.pack}/${tag.index}`;
+    if (!tag || seen.has(key!)) return [];
+    seen.add(key!);
+    return [{ ...tag, label: a.textContent ?? "" }];
+  });
 }
 
 /** True when the note has no text (an emptied editor leaves a stray `<br>`). */

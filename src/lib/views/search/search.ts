@@ -6,6 +6,10 @@ import { ENTRY_CATEGORIES, entryAddress, entryCategory, sectionAddress } from "$
 
 const RULE_SECTIONS = "rule-sections";
 const CHARACTERS = "characters";
+/** A campaign's NPC or location, tagged in a scene's text (not found by global search). */
+export const NPC_TAG = "npc";
+export const LOCATION_TAG = "location";
+export const isWorldTag = (kind: string) => kind === NPC_TAG || kind === LOCATION_TAG;
 /** What an addon makes findable: kind `addon:<id>`, opening in its Library tab, or (an entry of a campaign) in its
  * campaign screen there. */
 const ADDON = "addon:";
@@ -21,12 +25,14 @@ export const KIND_ORDER = [CHARACTERS, RULE_SECTIONS, ...ENTRY_CATEGORIES.map((c
 
 export const kindLabel = (kind: string) =>
   kind.startsWith(ADDON) ? (addonOf(kind)?.name ?? kind.slice(ADDON.length))
-  : kind === CHARACTERS ? strings.campaign.characters : kind === RULE_SECTIONS ? strings.search.rules : entryCategory(kind).label;
+  : kind === CHARACTERS ? strings.campaign.characters : kind === NPC_TAG ? strings.sessions.scenes.npc : kind === LOCATION_TAG ? strings.sessions.scenes.location
+  : kind === RULE_SECTIONS ? strings.search.rules : entryCategory(kind).label;
 
 /** Where it opens: the Rules tab at its chapter, the Catalog, or the campaign's Characters screen. */
 export const placeLabel = (hit: SearchHit) =>
   hit.kind.startsWith(ADDON) ? (screenOf(hit)?.campaign?.label ?? addonOf(hit.kind)?.library?.label ?? strings.library.title)
   : hit.kind === CHARACTERS ? strings.campaign.characters
+  : isWorldTag(hit.kind) ? strings.campaign.sessions
   : hit.kind === RULE_SECTIONS ? strings.search.inChapter(hit.chapterName ?? "")
   : strings.catalog.title;
 

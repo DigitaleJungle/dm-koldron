@@ -1,23 +1,27 @@
 <script lang="ts">
   // The open scene: its title and Ready (an icon); what happens; its links: the location, NPCs and encounters as cards
   // (a dropdown each to pick or link, so dragging is never the only way; a pencil opens a location or NPC in its editor,
-  // a cross unlinks); its checklist; and Remove scene at the bottom. A new location opens its editor to name it.
+  // a cross unlinks), and Other: the rest of What happens' tags; its checklist; and Remove scene at the bottom. A new
+  // location opens its editor to name it. Tagging an NPC in What happens (with @ or by dropping it there) links it;
+  // tagging a location sets the scene's location when it has none.
   import { tick, untrack } from "svelte";
+  import type { SearchHit } from "$lib/api/search";
   import type { Session } from "$lib/api/sessions";
   import type { World } from "$lib/api/world";
   import { strings } from "$lib/strings";
   import RichText from "$lib/components/RichText.svelte";
   import SideTabs from "$lib/components/SideTabs.svelte";
   import TagPreview from "$lib/components/TagPreview.svelte";
-  import { cleanHtml, isEmpty } from "$lib/components/richtext";
-  import { libraryHome } from "$lib/stores/campaigns.svelte";
+  import { cleanHtml, isEmpty, tagAddress, tagsIn } from "$lib/components/richtext";
+  import { campaigns, libraryHome } from "$lib/stores/campaigns.svelte";
+  import { isWorldTag, kindLabel, LOCATION_TAG, NPC_TAG } from "$lib/views/search/search";
   import EncounterCard from "$lib/views/encounters/EncounterCard.svelte";
   import type { EncounterCardData } from "$lib/views/encounters/card";
   import Checklist from "./Checklist.svelte";
   import NoteList from "./NoteList.svelte";
   import LocationCard from "./LocationCard.svelte";
   import NpcCard from "./NpcCard.svelte";
-  import { ancestors, link, markPlayed, newLocation, treeOrder, unlink } from "./sessions";
+  import { ancestors, link, markPlayed, newLocation, treeOrder, unlink, type Linkable } from "./sessions";
 
   let {
     session = $bindable(),
@@ -30,6 +34,7 @@
     onedit,
     onremove,
     current = $bindable(),
+    dragged = null,
   }: {
     session: Session;
     /** The campaign's locations and NPCs. */
@@ -47,6 +52,8 @@
     onremove: () => void;
     /** The open tab; kept by the page, so it's still open after a location or NPC editor took the scene's place. */
     current: string;
+    /** What's being dragged from the right column: an NPC or location dropped in What happens becomes a tag there. */
+    dragged?: Linkable | null;
   } = $props();
 
   const t = strings.sessions.scenes;
@@ -58,6 +65,35 @@
   const indent = (depth: number, name: string) => "  ".repeat(depth) + name;
   const locationChoices = $derived(treeOrder(world.locations));
   const npcChoices = $derived(treeOrder(world.npcs).filter((r) => !scene.npcIds.includes(r.entry.id)));
+
+  // ---- Tags in What happens --------------------------------------------------------------------
+  /** An NPC or location as something to tag. */
+  const worldHit = (kind: typeof NPC_TAG | typeof LOCATION_TAG, id: string, name: string): SearchHit =>
+    ({ kind, pack: "", index: id, name, source: "", campaign: campaigns.scope, chapterIndex: null, chapterName: null, detail: null, state: null });
+  /** The campaign's NPCs, then locations, whose name holds what follows the @ (at most 8). */
+  const worldHits = (query: string) => {
+    const q = query.trim().toLowerCase();
+    if (!q || !campaigns.scope) return [];
+    const named = (name: string) => name.toLowerCase().includes(q);
+    return [
+      ...world.npcs.filter((n) => named(n.name)).map((n) => worldHit(NPC_TAG, n.id, n.name)),
+      ...world.locations.filter((l) => named(l.name)).map((l) => worldHit(LOCATION_TAG, l.id, l.name)),
+    ].slice(0, 8);
+  };
+  /** The NPC or location being dragged, as a tag (an encounter isn't one: it's only linked). */
+  function droppedHit(): SearchHit | null {
+    if (!dragged || dragged.kind === "encounter" || !campaigns.scope) return null;
+    const npc = dragged.kind === "npc";
+    const found = (npc ? world.npcs : world.locations).find((e) => e.id === dragged!.id);
+    return found ? worldHit(npc ? NPC_TAG : LOCATION_TAG, found.id, found.name || (npc ? m.unnamedNpc : m.unnamedLocation)) : null;
+  }
+  function tagged(hit: SearchHit) {
+    if (hit.kind === NPC_TAG) link(scene.npcIds, hit.index);
+    else if (hit.kind === LOCATION_TAG && !scene.locationId) scene.locationId = hit.index;
+  }
+  /** What happens' tags the groups above don't show already. */
+  const otherTags = $derived(tagsIn(scene.summary).filter((tag) => !(tag.kind === LOCATION_TAG && tag.index === scene.locationId) && !(tag.kind === NPC_TAG && scene.npcIds.includes(tag.index))));
+  const worldEntry = (kind: string, id: string) => (kind === NPC_TAG ? world.npcs : world.locations).some((e) => e.id === id);
 
   let titleInput: HTMLInputElement | undefined = $state();
   // A new scene has no title yet: start typing it.
@@ -154,14 +190,14 @@
     {#if isEmpty(scene.summary)}
       <p class="note">{strings.sessions.sections.notWritten}</p>
     {:else}
-      <TagPreview>
+      <TagPreview {world}>
         <div class="prose notes">{@html cleanHtml(scene.summary, { links: true, base: libraryHome() })}</div>
       </TagPreview>
     {/if}
   </section>
 {:else}
   {#key scene.id}
-    <RichText label={t.whatHappens} extended bind:value={scene.summary} />
+    <RichText label={t.whatHappens} extended bind:value={scene.summary} local={worldHits} dropped={droppedHit} ontag={tagged} />
   {/key}
 {/if}
 {:else if current === "links"}
@@ -241,6 +277,26 @@
       </div>
     {/if}
   </section>
+
+  {#if otherTags.length}
+    <!-- Read from What happens: removing a tag there removes it here. -->
+    <section class="group" aria-labelledby="links-other">
+      <h3 id="links-other" class="label"><i class="ti ti-tag" aria-hidden="true"></i>{t.other}</h3>
+      <ul class="chips">
+        {#each otherTags as tag (`${tag.kind}/${tag.pack}/${tag.index}`)}
+          <li>
+            {#if !isWorldTag(tag.kind)}
+              <a class="chip-link other" href={tagAddress(tag, libraryHome())}><strong>{tag.label}</strong><span class="muted">{kindLabel(tag.kind)}</span></a>
+            {:else if worldEntry(tag.kind, tag.index)}
+              <button class="chip-link other" onclick={() => onedit(tag.kind === NPC_TAG ? "npc" : "location", tag.index)}><strong>{tag.label}</strong><span class="muted">{kindLabel(tag.kind)}</span></button>
+            {:else}
+              <span class="chip-link other"><strong class="muted">{tag.label}</strong></span>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
 </div>
 {:else if current === "notes"}
 <!-- Notes stay open on a Ready scene: they're written while playing it. -->
@@ -381,6 +437,28 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-3);
+  }
+
+  /* Other: each tag a chip that opens it, its kind beside its name. */
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .other {
+    padding-right: var(--space-3);
+    color: var(--color-text);
+    font-family: inherit;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .other .muted {
+    color: var(--color-text-muted);
   }
 
   .cards {

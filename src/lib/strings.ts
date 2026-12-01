@@ -889,6 +889,8 @@ export const strings = {
       remove: "Remove scene",
       whatHappens: "What happens",
       location: "Location",
+      npc: "NPC",
+      other: "Other",
       newLocation: "+ New location",
       newLocationName: "New location",
       links: "Location, NPCs and encounters",
@@ -992,6 +994,8 @@ export const strings = {
       add: "Add",
       tick: (text: string, done: boolean) => `${done ? "Untick" : "Tick"}: ${text}`,
       remove: (text: string) => `Remove: ${text}`,
+      edit: (text: string) => `Edit: ${text}`,
+      itemField: "Checklist item",
       empty: "Nothing on the list yet.",
     },
     leave: {

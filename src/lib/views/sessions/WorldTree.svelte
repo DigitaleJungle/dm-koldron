@@ -11,14 +11,13 @@
   import { tick } from "svelte";
   import { cubicInOut } from "svelte/easing";
   import { fade } from "svelte/transition";
-  import { pictureSrc } from "$lib/api/campaigns";
   import type { Location, Npc, NpcGroup, World } from "$lib/api/world";
-  import { cleanHtml, isEmpty } from "$lib/components/richtext";
   import "$lib/styles/prose.css";
   import { keepScroll } from "$lib/stores/history.svelte";
   import { reduceMotion } from "$lib/stores/theme.svelte";
   import { strings } from "$lib/strings";
-  import { ancestors, descendants, dropParent, newGroup, newLocation, newNpc, NPC_DRAG, npcSpecs, removeGroup, treeOrder, treeRows } from "./sessions";
+  import WorldEntryCard from "./WorldEntryCard.svelte";
+  import { ancestors, descendants, dropParent, newGroup, newLocation, newNpc, NPC_DRAG, removeGroup, treeOrder, treeRows } from "./sessions";
 
   let {
     kind,
@@ -46,8 +45,6 @@
   } = $props();
 
   const w = strings.sessions.world;
-  const lf = strings.sessions.locationFields;
-  const e = strings.entry;
   const m = strings.sessions.manage;
   /** The tree's entries: the locations, or the NPC groups and the NPCs. */
   const list = $derived<(Location | Npc | NpcGroup)[]>(kind === "location" ? world.locations : [...world.npcGroups, ...world.npcs]);
@@ -369,7 +366,6 @@
 </section>
 
 {#if shown && entry}
-  {@const path = ancestors(list, entry.id).map((a) => a.name || unnamed)}
   <!-- svelte-ignore a11y_no_static_element_interactions: hovering keeps it open, nothing to press -->
   <div
     bind:this={card}
@@ -382,56 +378,7 @@
     onmouseenter={() => clearTimeout(timer)}
     onmouseleave={hide}
   >
-    {#if "atmosphere" in entry}
-      <!-- A location: its first image (or its map) across the top, then what it's like and who's there. -->
-      {@const banner = entry.pictures?.[0] ?? entry.map}
-      {@const here = entry.npcIds.map((id) => world.npcs.find((n) => n.id === id)).filter((n) => !!n)}
-      {#if banner}<img class="banner" src={pictureSrc(banner)} alt="" />{/if}
-      <header>
-        <h3>{entry.name || unnamed}</h3>
-        {#if path.length}<p class="muted">{path.join(" › ")}</p>{/if}
-      </header>
-      <div class="preview-body">
-        {#each [[lf.atmosphere, entry.atmosphere], [lf.purpose, entry.purpose]] as [label, text] (label)}
-          {#if !isEmpty(text)}
-            <section>
-              <h4 class="small-label">{label}</h4>
-              <div class="prose text-block">{@html cleanHtml(text)}</div>
-            </section>
-          {/if}
-        {/each}
-        {#if here.length}
-          <p><span class="small-label">{lf.npcs}:</span> {here.map((n) => n.name || m.unnamedNpc).join(", ")}</p>
-        {/if}
-        {#if isEmpty(entry.atmosphere) && isEmpty(entry.purpose) && !here.length}<p class="muted">{w.nothingYet}</p>{/if}
-      </div>
-    {:else}
-      <!-- An NPC: the portrait beside who they are, then their stats, summary and motivation. -->
-      {@const stats = [[e.ac, entry.stats.ac], [e.hp, entry.stats.hp], [e.speed, entry.stats.speed], [e.cr, entry.stats.cr]].filter(([, v]) => v.trim())}
-      <header class="npc-head">
-        {#if entry.portrait}<img class="portrait" src={pictureSrc(entry.portrait)} alt="" />{/if}
-        <div>
-          <h3>{entry.name || unnamed}</h3>
-          {#if npcSpecs(entry)}<p>{npcSpecs(entry)}</p>{/if}
-          {#if path.length}<p class="muted">{path.join(" › ")}</p>{/if}
-        </div>
-      </header>
-      <div class="preview-body">
-        {#if stats.length}
-          <p class="stats">
-            {#each stats as [label, value], i (label)}{#if i}<span class="dot" aria-hidden="true">·</span>{/if}<span><strong>{label}</strong> {value}</span>{/each}
-          </p>
-        {/if}
-        {#if !isEmpty(entry.summary)}<div class="prose text-block">{@html cleanHtml(entry.summary)}</div>{/if}
-        {#if !isEmpty(entry.motivation)}
-          <section>
-            <h4 class="small-label">{strings.sessions.npcFields.motivation}</h4>
-            <div class="prose text-block">{@html cleanHtml(entry.motivation)}</div>
-          </section>
-        {/if}
-        {#if !stats.length && isEmpty(entry.summary) && isEmpty(entry.motivation)}<p class="muted">{w.nothingYet}</p>{/if}
-      </div>
-    {/if}
+    <WorldEntryCard {entry} {world} />
   </div>
 {/if}
 
@@ -640,86 +587,8 @@
     font-size: var(--text-sm);
   }
 
-  /* The card */
-  header {
-    padding: var(--space-2) var(--space-4);
-    border-bottom: var(--border-width) solid var(--color-border);
-  }
-
-  header p,
-  .preview-body p {
-    margin: 0;
-  }
-
-  .preview-body {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-  }
-
-  .text-block {
-    white-space: pre-line;
-  }
-
-  /* .prose centres itself at a reading width; in the card it fills the width, from the left. */
-  .preview-body .prose {
-    max-width: none;
-    margin: 0;
-    font-size: inherit; /* the card's size, as the rest of it */
-  }
-
-  /* Long words and names wrap inside the card. */
+  /* The card: long words and names wrap inside it. */
   .preview-card {
     overflow-wrap: anywhere;
-  }
-
-  .preview-body section {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-  }
-
-  /* A location's picture across the top of the card. */
-  .banner {
-    display: block;
-    width: 100%;
-    height: var(--location-thumb-size);
-    object-fit: cover;
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  }
-
-  /* An NPC's portrait beside their name. */
-  .npc-head {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-  }
-
-  .portrait {
-    flex: none;
-    width: var(--control-height-xl);
-    height: var(--control-height-xl);
-    object-fit: cover;
-    border-radius: var(--radius-md);
-  }
-
-  .stats {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-1) var(--space-2);
-  }
-
-  .dot {
-    color: var(--color-text-muted);
-  }
-
-  .small-label {
-    margin: 0;
-    font-size: var(--text-sm);
-    font-weight: var(--weight-bold);
-  }
-
-  .muted {
-    color: var(--color-text-muted);
   }
 </style>

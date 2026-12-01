@@ -8,7 +8,8 @@
   // entry or one of the campaign's characters: a list of matches follows the text after the @ (arrow keys and Enter or Tab pick one, Escape closes it), and the pick becomes a tag that opens it when
   // shown. A tag is one piece: Backspace removes it whole. `markdown` (with `extended`): `value` is Markdown (a pack's
   // text), without underline or alignment, which Markdown can't hold; its tags are Catalog entries only (a pack can't
-  // name a campaign's character), stored as links to them.
+  // name a campaign's character), stored as links to them. `local` puts the field's own matches (a scene's NPCs and
+  // locations) first, `dropped` is what a drop on the field tags where it lands, and `ontag` hears every tag added.
   import { onDestroy, onMount } from "svelte";
   import "$lib/styles/prose.css"; // the note's look (.prose.notes) wherever the field is, not only where a screen loads it
   import Menu, { type MenuItem } from "./Menu.svelte";
@@ -31,7 +32,19 @@
     compact = false,
     extended = false,
     markdown = false,
-  }: { value: string; label: string; compact?: boolean; extended?: boolean; markdown?: boolean } = $props();
+    local,
+    dropped,
+    ontag,
+  }: {
+    value: string;
+    label: string;
+    compact?: boolean;
+    extended?: boolean;
+    markdown?: boolean;
+    local?: (query: string) => SearchHit[];
+    dropped?: () => SearchHit | null;
+    ontag?: (hit: SearchHit) => void;
+  } = $props();
 
   const t = strings.richText;
   const id = $props.id();
@@ -118,13 +131,16 @@
   let current = $state(0);
   let asked = 0; // answers to older keystrokes are dropped
 
+  /** Mention's id and label, plus a tag's own attributes (see editorSchema.ts; the id isn't kept). */
+  const tagAttrs = (hit: SearchHit) => ({ id: `${hit.kind}/${hit.pack}/${hit.index}`, label: hit.name, kind: hit.kind, pack: hit.pack, index: hit.index, campaign: hit.campaign ?? null });
+
   async function search(query: string) {
     if (query === hitsFor) return;
     const mine = ++asked;
     if (!query.trim()) return void ([hits, hitsFor, searchError] = [[], query, null]);
     try {
       // The campaign's characters and every switched-on pack; rule sections aren't things to tag.
-      const found = (await searchAll(query, 12, campaigns.scope ?? undefined)).filter((h) => h.kind !== "rule-sections" && (!markdown || (h.kind !== "characters" && !h.kind.startsWith("addon:")))).slice(0, 8);
+      const found = [...(local?.(query) ?? []), ...(await searchAll(query, 12, campaigns.scope ?? undefined)).filter((h) => h.kind !== "rule-sections" && (!markdown || (h.kind !== "characters" && !h.kind.startsWith("addon:"))))].slice(0, 8);
       if (mine === asked) [hits, hitsFor, searchError, current] = [found, query, null, 0];
     } catch (e) {
       if (mine === asked) [hits, hitsFor, searchError] = [[], query, errorMessage(e)];
@@ -134,9 +150,8 @@
   function showTagging(props: SuggestionProps<unknown, MentionNodeAttrs>) {
     const box = props.clientRect?.();
     const pick = (hit: SearchHit) => {
-      // Mention's id and label, plus a tag's own attributes (see editorSchema.ts; the id isn't kept).
-      const attrs = { id: `${hit.kind}/${hit.pack}/${hit.index}`, label: hit.name, kind: hit.kind, pack: hit.pack, index: hit.index, campaign: hit.campaign ?? null };
-      props.command(attrs);
+      props.command(tagAttrs(hit));
+      ontag?.(hit);
     };
     tagging = { query: props.query, top: (box?.bottom ?? 0) + 4, left: box?.left ?? 0, pick };
     void search(props.query);
@@ -201,6 +216,15 @@
       editorProps: {
         attributes: { class: "editor prose notes", role: "textbox", "aria-multiline": "true", "aria-label": label, "aria-controls": `${id}-tags` },
         handleDoubleClick: (view) => autoWidth(view),
+        // What `dropped` names becomes a tag where it lands (the drop is taken, so nothing around it handles it too).
+        handleDrop: (view, event, _slice, moved) => {
+          const hit = moved ? null : dropped?.();
+          const at = hit && view.posAtCoords({ left: event.clientX, top: event.clientY });
+          if (!hit || !at || !editor) return false;
+          editor.chain().focus().insertContentAt(at.pos, [{ type: "mention", attrs: tagAttrs(hit) }, { type: "text", text: " " }]).run();
+          ontag?.(hit);
+          return true;
+        },
         // Only the text: pasted HTML would bring its own look.
         handlePaste: (view, event) => {
           if (pastingText) return false;

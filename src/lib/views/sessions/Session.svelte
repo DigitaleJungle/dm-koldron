@@ -585,6 +585,9 @@
           if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) overEditor = false;
         }}
         ondrop={(ev) => {
+          // Taken already inside: What happens (a tag where it landed, linked by the scene editor), or a location's
+          // editor shown in place of the scene (an NPC linked to that location only).
+          if (ev.defaultPrevented) return endDrag();
           ev.preventDefault();
           if (index >= 0) dropOn(draft.scenes[index].id);
         }}
@@ -599,7 +602,7 @@
             {/if}
           </div>
         {:else if index >= 0}
-          <SceneEditor bind:current={sceneTab} bind:session={draft} bind:world={() => world.world!, (v) => (world.world = v)} {index} {encounterName} encounterCard={(eid) => cardById.get(eid)} encountersHref={encountersBase} encounterChoices={ready ?? []} onedit={editWorld} onremove={removeScene} />
+          <SceneEditor bind:current={sceneTab} bind:session={draft} bind:world={() => world.world!, (v) => (world.world = v)} {index} {encounterName} encounterCard={(eid) => cardById.get(eid)} encountersHref={encountersBase} encounterChoices={ready ?? []} onedit={editWorld} onremove={removeScene} dragged={dragged?.item ?? null} />
         {:else}
           <p class="muted">{t.scenes.empty}</p>
         {/if}

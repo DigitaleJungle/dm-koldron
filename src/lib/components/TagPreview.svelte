@@ -1,7 +1,8 @@
 <script lang="ts">
   // Shown rich text with a preview card for its tags (@ links to a Catalog entry or a character): hovering or focusing a
   // tag shows the entry's facts and text under it; leaving it (and the card) or Escape hides it. The pointer can move
-  // into the card to scroll it. Previews are loaded once per tag.
+  // into the card to scroll it. Previews are loaded once per tag. With `world`, an NPC's or location's tag shows its
+  // card from the trees.
   import type { Snippet } from "svelte";
   import { goto } from "$app/navigation";
   import { tagAddress } from "$lib/components/richtext";
@@ -9,15 +10,19 @@
   import { errorMessage } from "$lib/api/storage";
   import { strings } from "$lib/strings";
   import { loadPreview, type Preview } from "$lib/views/search/preview";
-  import { kindLabel } from "$lib/views/search/search";
+  import { isWorldTag, kindLabel, NPC_TAG } from "$lib/views/search/search";
+  import type { World } from "$lib/api/world";
+  import WorldEntryCard from "$lib/views/sessions/WorldEntryCard.svelte";
 
-  let { children }: { children: Snippet } = $props();
+  let { children, world }: { children: Snippet; world?: World } = $props();
 
   const SHOW_MS = 300;
   const HIDE_MS = 150;
   const id = $props.id();
   let card: HTMLElement | undefined = $state();
-  let shown = $state<{ name: string; kind: string; preview: Preview | null; error: string | null } | null>(null);
+  let shown = $state<{ name: string; kind: string; index: string; preview: Preview | null; error: string | null } | null>(null);
+  /** The NPC or location a world tag names, while it still exists. */
+  const entry = $derived(shown && world ? (shown.kind === NPC_TAG ? world.npcs : world.locations).find((e) => e.id === shown!.index) : undefined);
   let anchor: HTMLAnchorElement | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const cache = new Map<string, Promise<Preview>>();
@@ -41,9 +46,11 @@
     timer = setTimeout(() => {
       anchor = a;
       const { kind = "", pack = "", index = "", campaign } = a.dataset;
+      a.setAttribute("aria-describedby", `${id}-card`);
+      if (isWorldTag(kind)) return void (shown = { name: a.textContent ?? "", kind, index, preview: null, error: null });
       const key = `${kind}/${pack}/${index}`;
       if (!cache.has(key)) cache.set(key, loadPreview({ kind, pack, index, campaign: campaign ?? null }));
-      shown = { name: a.textContent ?? "", kind, preview: null, error: null };
+      shown = { name: a.textContent ?? "", kind, index, preview: null, error: null };
       const current = shown; // the state's proxy, to tell later whether this tag is still the one shown
       cache.get(key)!.then(
         (p) => shown === current && (shown.preview = p),
@@ -52,7 +59,6 @@
           if (shown === current) shown.error = errorMessage(e);
         },
       );
-      a.setAttribute("aria-describedby", `${id}-card`);
     }, anchor ? 0 : SHOW_MS);
   }
 
@@ -104,25 +110,31 @@
 {#if shown}
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions: hovering keeps it open; a click only opens a tag link inside (Enter clicks it too) -->
   <div bind:this={card} id="{id}-card" popover="manual" class="preview-card" role="tooltip" onmouseenter={() => clearTimeout(timer)} onmouseleave={() => hide()} onclick={openTag}>
-    <header>
-      <h3>{shown.name}</h3>
-      <p class="muted">{[kindLabel(shown.kind), shown.preview?.source].filter(Boolean).join(" · ")}</p>
-    </header>
-    <div class="preview-body prose">
-      {#if shown.error}
-        <p class="error">{shown.error}</p>
-      {:else if !shown.preview}
-        <p class="muted" role="status">{strings.preview.loading}</p>
-      {:else}
-        {#if shown.preview.facts.length}
-          <dl class="facts">
-            {#each shown.preview.facts as fact (fact.label)}<dt>{fact.label}</dt><dd>{fact.value}</dd>{/each}
-          </dl>
+    {#if entry && world}
+      <WorldEntryCard {entry} {world} />
+    {:else if isWorldTag(shown.kind)}
+      <header><h3>{shown.name}</h3><p class="muted">{kindLabel(shown.kind)}</p></header>
+    {:else}
+      <header>
+        <h3>{shown.name}</h3>
+        <p class="muted">{[kindLabel(shown.kind), shown.preview?.source].filter(Boolean).join(" · ")}</p>
+      </header>
+      <div class="preview-body prose">
+        {#if shown.error}
+          <p class="error">{shown.error}</p>
+        {:else if !shown.preview}
+          <p class="muted" role="status">{strings.preview.loading}</p>
+        {:else}
+          {#if shown.preview.facts.length}
+            <dl class="facts">
+              {#each shown.preview.facts as fact (fact.label)}<dt>{fact.label}</dt><dd>{fact.value}</dd>{/each}
+            </dl>
+          {/if}
+          <!-- Rendered in Rust from the pack's text, with raw HTML, links and images removed. -->
+          {@html shown.preview.html}
         {/if}
-        <!-- Rendered in Rust from the pack's text, with raw HTML, links and images removed. -->
-        {@html shown.preview.html}
-      {/if}
-    </div>
+      </div>
+    {/if}
   </div>
 {/if}
 

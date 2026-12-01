@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.10.12] - 2026-12-01
+
+### Added
+
+- Sessions: typing @ in a scene's What happens also offers the campaign's NPCs and locations; dropping an NPC or location there tags it where it lands.
+- Sessions: a scene's Location, NPCs and encounters tab has an Other group with the rest of What happens' tags.
+- Sessions: a checklist item's text can be edited with its pencil (not on a Ready scene).
+
+### Changed
+
+- Sessions: tagging an NPC in What happens links it to the scene; tagging a location sets the scene's location when it has none.
+- Sessions: hovering an NPC's or location's tag on a Ready scene shows its card.
+- Session prep: an NPC dropped on a location's editor is linked to that location only, no longer also to the scene.
+
 ## [0.10.11] - 2026-12-01
 
 ### Changed

@@ -2,7 +2,7 @@
 import { Editor } from "@tiptap/core";
 import { describe, expect, it } from "vitest";
 import { editorExtensions } from "./editorSchema";
-import { cleanHtml, isEmpty } from "./richtext";
+import { cleanHtml, isEmpty, tagsIn } from "./richtext";
 
 const goblin = '<a data-kind="monsters" data-pack="srd" data-index="goblin">Goblin</a>';
 const table = '<table><tbody><tr><th colspan="2" colwidth="120,0">Loot</th></tr><tr><td>Ring<br>Gold</td><td>Bell</td></tr></tbody></table>';
@@ -95,5 +95,30 @@ describe("markdown fields", () => {
     const saved = markdownTrip(text);
     expect(saved).toBe("Cast [Fireball](koldron:spells/srd/fireball) at the [Tomb \\[old\\]](koldron:monsters/my-book/tomb.2), see the site.");
     expect(markdownTrip(saved)).toBe(saved);
+  });
+});
+
+describe("NPC and location tags", () => {
+  const npc = '<a data-kind="npc" data-index="n-1" data-campaign="c1">Mara</a>';
+
+  it("keeps a world tag with its campaign, and drops one without", () => {
+    expect(cleanHtml(npc)).toBe(npc);
+    expect(cleanHtml('<a data-kind="location" data-index="l-1">Keep</a>')).toBe("Keep");
+  });
+
+  it("shows a world tag focusable, without an address", () => {
+    expect(cleanHtml(npc, { links: true })).toBe('<a data-kind="npc" data-index="n-1" data-campaign="c1" tabindex="0">Mara</a>');
+  });
+
+  it("lists a note's tags once each, in order", () => {
+    expect(tagsIn(`<p>${npc} meets ${goblin}, then ${npc} again.</p>`)).toEqual([
+      { kind: "npc", pack: "", index: "n-1", campaign: "c1", label: "Mara" },
+      { kind: "monsters", pack: "srd", index: "goblin", campaign: null, label: "Goblin" },
+    ]);
+    expect(tagsIn("")).toEqual([]);
+  });
+
+  it("keeps a world tag through the editor", () => {
+    expect(roundTrip(`<p>${npc}</p>`)).toBe(`<p>${npc}</p>`);
   });
 });

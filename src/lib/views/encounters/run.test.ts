@@ -21,6 +21,7 @@ const fighter = (name: string, initiative: number | null, extra: Partial<Combata
   conditions: [],
   deathSuccesses: 0,
   deathFailures: 0,
+  label: "",
   ...extra,
 });
 const goblin = (name: string, initiative: number, extra: Partial<Combatant> = {}) =>

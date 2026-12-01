@@ -82,6 +82,7 @@
   /** A picture the addon's tab stored: the map, or a new image. */
   function addonPicture(slot: string, stored: { name: string; picture: Picture }) {
     if (slot === "map") location.map = stored.picture;
+    else if (location.images.length >= MAX_IMAGES) throw new Error(t.imagesFull(MAX_IMAGES)); // the stored file is cleaned up on the next load
     else {
       location.images.push(stored.name);
       (location.pictures ??= []).push(stored.picture);

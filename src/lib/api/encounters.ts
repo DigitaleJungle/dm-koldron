@@ -56,6 +56,8 @@ export type Combatant = {
   character: string;
   group: string;
   name: string;
+  /** A short label to match a monster to its mini on the table; "" without one. */
+  label: string;
   initiative: number | null;
   initiativeBonus: number;
   hp: number;

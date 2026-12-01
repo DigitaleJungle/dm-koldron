@@ -14,6 +14,7 @@
   import { encounterBudgets, listEncounters, type Budget, type Encounter } from "$lib/api/encounters";
   import { getSession, saveSession, type Session } from "$lib/api/sessions";
   import { errorMessage } from "$lib/api/storage";
+  import { closeWindow, onCloseRequested } from "$lib/api/window";
   import { getWorld, type Npc, type World } from "$lib/api/world";
   import { cleanHtml, isEmpty } from "$lib/components/richtext";
   import "$lib/styles/prose.css";
@@ -218,6 +219,18 @@
       if (navigation.type === "popstate") history.go(navigation.delta ?? -1);
       else void gotoReplacing(to);
     });
+  });
+
+  // Closing the window is leaving too (SvelteKit's "leave" can't be held), with the same rule.
+  $effect(() => {
+    const unlisten = onCloseRequested(async (event) => {
+      if (leaveAnyway || !changed) return;
+      event.preventDefault();
+      const ok = await save();
+      leaveAnyway = true;
+      if (ok) await closeWindow();
+    });
+    return () => void unlisten.then((stop) => stop());
   });
 
   // ---- End session ------------------------------------------------------------------------------

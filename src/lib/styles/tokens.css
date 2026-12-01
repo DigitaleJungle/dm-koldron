@@ -141,6 +141,12 @@
   --settings-side-width: 200px;
   --settings-list-height: 320px;
   --select-width: 280px;
+  --acting-bar-width: 160px; /* the HP bar of who acts, in Run's turn bar */
+  --mini-label-width: 120px; /* a monster's label in Run's Roll initiative */
+  /* Roll initiative's columns on every card: "Initiative" / "HP", the modifier / hit dice, the fields */
+  --setup-label-col: 80px;
+  --setup-mod-col: 120px;
+  --setup-field-col: calc(var(--level-input-width) + var(--space-5)); /* one field, and a group's monster number */
   --start-width: 720px;
   --start-aside-width: 600px;
   --search-width: 360px;

@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.10.13] - 2026-12-01
+
+### Added
+
+- Run: while rolling initiative, each monster can get a short label (up to 40 characters) to match its mini on the table; it shows beside its name in the initiative order, the turn bar and the details panel.
+
+### Changed
+
+- Run: Roll initiative lines up the initiative and HP fields of every card in the same columns.
+
+### Fixed
+
+- Run session: closing the window saves the session first, as leaving the page does.
+- A location that already has the most images says so when another one is added.
+
 ## [0.10.12] - 2026-12-01
 
 ### Added

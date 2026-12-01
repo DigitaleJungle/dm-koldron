@@ -15,6 +15,8 @@ use tauri::AppHandle;
 
 const FOLDER: &str = "encounters";
 const MAX_NAME_LEN: usize = 100;
+/// A combatant's label: a few words to tell minis apart (Run.svelte's field allows as many).
+const MAX_LABEL_LEN: usize = 40;
 const MAX_QUANTITY: u32 = 999;
 const MAX_NOTE_LEN: usize = 20_000;
 const MAX_PINS: usize = 100;
@@ -311,6 +313,9 @@ pub struct Combatant {
     #[serde(default)]
     pub group: String,
     pub name: String,
+    /// A short label the DM gives a monster to match its mini on the table ("red base"); empty without one.
+    #[serde(default)]
+    pub label: String,
     #[serde(default)]
     pub initiative: Option<i32>,
     #[serde(default)]
@@ -361,6 +366,10 @@ fn check_run(run: &mut Run) -> Result<(), StorageError> {
         }
         if !(1..=MAX_NAME_LEN).contains(&c.name.chars().count()) {
             problems.push(format!("A name must be 1 to {MAX_NAME_LEN} characters."));
+        }
+        c.label = c.label.trim().into();
+        if c.label.chars().count() > MAX_LABEL_LEN {
+            problems.push(format!("A label must be at most {MAX_LABEL_LEN} characters."));
         }
         if c.hp < 0 || c.max_hp < 0 || c.temp_hp < 0 {
             problems.push("HP can't be negative.".into());
@@ -607,7 +616,7 @@ mod tests {
     }
 
     fn combatant(id: &str) -> Combatant {
-        Combatant { id: id.into(), kind: CombatantKind::Monster, pack: "srd".into(), index: "goblin-warrior".into(), character: String::new(), group: String::new(), name: "Goblin".into(), initiative: Some(12), initiative_bonus: 2, hp: 7, max_hp: 7, temp_hp: 0, ac: Some(15), concentrating: false, conditions: vec![], death_successes: 0, death_failures: 0 }
+        Combatant { id: id.into(), kind: CombatantKind::Monster, pack: "srd".into(), index: "goblin-warrior".into(), character: String::new(), group: String::new(), name: "Goblin".into(), label: String::new(), initiative: Some(12), initiative_bonus: 2, hp: 7, max_hp: 7, temp_hp: 0, ac: Some(15), concentrating: false, conditions: vec![], death_successes: 0, death_failures: 0 }
     }
 
     fn run_of(combatants: Vec<Combatant>) -> Run {
@@ -664,6 +673,7 @@ mod tests {
         let bad = |run: Run| matches!(save_run_at(&dir, &e.id, run, 2), Err(StorageError::Invalid(_)));
         assert!(bad(run_of(vec![combatant("a"), combatant("a")])));
         assert!(bad(run_of(vec![Combatant { name: " ".into(), ..combatant("a") }])));
+        assert!(bad(run_of(vec![Combatant { label: "x".repeat(MAX_LABEL_LEN + 1), ..combatant("a") }])));
         assert!(bad(Run { turn: 1, ..run_of(vec![combatant("a")]) }));
         assert!(bad(Run { turn: 1, ..run_of(vec![]) }));
         assert!(bad(run_of(vec![Combatant { pack: String::new(), ..combatant("a") }])));

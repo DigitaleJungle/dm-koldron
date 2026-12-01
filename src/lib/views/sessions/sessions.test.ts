@@ -28,6 +28,7 @@ import {
   parseDate,
   parseTime,
   readyToRun,
+  sessionCast,
   removeEntry,
   removeGroup,
   dropParent,
@@ -218,6 +219,20 @@ describe("sessions", () => {
 
   it("counts the checklist across the session and its scenes", () => {
     expect(checkCounts(session())).toEqual({ done: 1, total: 2 });
+  });
+
+  it("lists the session's NPCs and locations once each, with their scenes", () => {
+    const s = session();
+    s.scenes = [
+      { ...newScene(), locationId: "keep", npcIds: ["mara", "ash"] },
+      { ...newScene(), locationId: null, npcIds: [] },
+      { ...newScene(), locationId: "keep", npcIds: ["ash", "ash"] },
+    ];
+    expect(sessionCast(s)).toEqual({
+      npcs: [{ id: "mara", scenes: [1] }, { id: "ash", scenes: [1, 3] }],
+      locations: [{ id: "keep", scenes: [1, 3] }],
+    });
+    expect(sessionCast({ ...s, scenes: [] })).toEqual({ npcs: [], locations: [] });
   });
 
   it("offers the encounters that are ready to run, by name", () => {

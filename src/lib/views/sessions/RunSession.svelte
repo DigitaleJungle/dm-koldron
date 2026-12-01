@@ -1,7 +1,7 @@
 <script lang="ts">
   // Sessions → Run session: the live view at the table. The campaign header holds the live line, the time played and
   // the counts (beside Back), and Pause and End session (right); the party band stays put under it. The run sheet (with
-  // the current scene's encounters below it), the current scene (tabs: Info with its checklist, Location, NPCs) and
+  // NPCs and Locations, each opening to every one the session's scenes link, and the current scene's encounters below it), the current scene (tabs: Info with its checklist, Location, NPCs) and
   // Across session each scroll inside. Opening it starts the session (once; a Played one runs again only from Session
   // prep's Run session); every change is saved at once, so a crash loses nothing. End session opens the Summary popup.
   import { beforeNavigate } from "$app/navigation";
@@ -15,8 +15,10 @@
   import { getSession, saveSession, type Session } from "$lib/api/sessions";
   import { errorMessage } from "$lib/api/storage";
   import { closeWindow, onCloseRequested } from "$lib/api/window";
-  import { getWorld, type Npc, type World } from "$lib/api/world";
+  import { getWorld, type Location, type Npc, type World } from "$lib/api/world";
   import { cleanHtml, isEmpty } from "$lib/components/richtext";
+  import { loadPreview, type Preview } from "$lib/views/search/preview";
+  import { kindLabel, LOCATION_TAG, NPC_TAG } from "$lib/views/search/search";
   import "$lib/styles/prose.css";
   import { campaigns, libraryHome } from "$lib/stores/campaigns.svelte";
   import { showHeaderAction, showHeaderBack, showHeaderLead } from "$lib/stores/header.svelte";
@@ -29,7 +31,7 @@
   import Checklist from "./Checklist.svelte";
   import NoteList from "./NoteList.svelte";
   import SummaryDialog from "./SummaryDialog.svelte";
-  import { checkCounts, clock, currentScene, endSession, markPlayed, npcSpecs, pause, resume, startOrResume, summaryDraft, takeRunAgain, timePlayed } from "./sessions";
+  import { checkCounts, clock, currentScene, endSession, markPlayed, npcSpecs, pause, resume, sessionCast, startOrResume, summaryDraft, takeRunAgain, timePlayed } from "./sessions";
 
   let { id }: { id: string } = $props();
 
@@ -97,9 +99,7 @@
   const last = $derived(session !== null && index === session.scenes.length - 1);
   const played = (sid: string) => session?.playedSceneIds.includes(sid) ?? false;
   const location = $derived(scene?.locationId ? (locationById.get(scene.locationId) ?? null) : null);
-  const banner = $derived(location ? (location.pictures?.[0] ?? location.map ?? null) : null);
   const sceneNpcs = $derived((scene?.npcIds ?? []).flatMap((nid) => npcById.get(nid) ?? []));
-  const locationNpcs = $derived((location?.npcIds ?? []).flatMap((nid) => npcById.get(nid) ?? []));
   const sceneChecks = $derived(scene ? { done: scene.checklist.filter((c) => c.done).length, total: scene.checklist.length } : null);
   const counts = $derived(session ? checkCounts(session) : { done: 0, total: 0 });
   const untitled = (title: string) => title || strings.sessions.scenes.untitled;
@@ -257,7 +257,56 @@
   }
 
   // ---- The map ----------------------------------------------------------------------------------
+  /** The location whose map is open (the current scene's, or one shown in its dialog). */
+  let mapOf = $state<Location | null>(null);
   let mapDialog: HTMLDialogElement | undefined = $state();
+  async function showMap(loc: Location) {
+    mapOf = loc;
+    await tick();
+    mapDialog?.showModal();
+  }
+
+  // ---- Every NPC and location of the session: a section each above the encounters, one open at a time ----
+  const cast = $derived(session ? sessionCast(session) : { npcs: [], locations: [] });
+  const castNpcs = $derived(cast.npcs.flatMap((c) => (npcById.has(c.id) ? [{ entry: npcById.get(c.id)!, scenes: c.scenes }] : [])));
+  const castLocations = $derived(cast.locations.flatMap((c) => (locationById.has(c.id) ? [{ entry: locationById.get(c.id)!, scenes: c.scenes }] : [])));
+  let openList = $state<"npcs" | "locations" | null>(null);
+  /** A location's details, opened from the Locations section. */
+  let shownLocation = $state<Location | null>(null);
+  let locationDialog: HTMLDialogElement | undefined = $state();
+  async function showLocation(loc: Location) {
+    shownLocation = loc;
+    await tick();
+    locationDialog?.showModal();
+  }
+
+  // ---- Tags in What happens: a click (or Enter) opens what it names in a dialog, never leaving the session ----------
+  /** A Catalog entry or character, by its preview (as the hover card shows it). */
+  let shownEntry = $state<{ name: string; kind: string; preview: Preview | null; error: string | null } | null>(null);
+  let entryDialog: HTMLDialogElement | undefined = $state();
+  async function openTag(event: MouseEvent | KeyboardEvent) {
+    const a = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[data-kind]") : null;
+    if (!a || (event instanceof KeyboardEvent && event.key !== "Enter")) return;
+    event.preventDefault();
+    const { kind = "", pack = "", index = "", campaign } = a.dataset;
+    if (kind === NPC_TAG || kind === LOCATION_TAG) {
+      const npc = kind === NPC_TAG ? npcById.get(index) : undefined;
+      const loc = kind === LOCATION_TAG ? locationById.get(index) : undefined;
+      if (npc) showNpc(npc);
+      else if (loc) showLocation(loc);
+      return;
+    }
+    shownEntry = { name: a.textContent ?? "", kind, preview: null, error: null };
+    const shown = shownEntry; // the state's proxy, to tell later whether this tag is still the one shown
+    await tick();
+    entryDialog?.showModal();
+    try {
+      const preview = await loadPreview({ kind, pack, index, campaign: campaign ?? null });
+      if (shownEntry === shown) shownEntry.preview = preview;
+    } catch (e) {
+      if (shownEntry === shown) shownEntry.error = errorMessage(e);
+    }
+  }
 
   const ready = $derived(session !== null && world !== null);
   showHeaderLead(() => (ready ? liveInfo : null));
@@ -364,35 +413,59 @@
           {/each}
         </nav>
 
-        <!-- The current scene's encounters, under the run sheet. -->
-        {#if scene && scene.encounterIds.length > 0}
-          <section class="encounters" aria-label={t.encounters}>
-            <span class="label"><i class="ti ti-swords" aria-hidden="true"></i> {t.encounters}</span>
-            {#if encounterError}
-              <p class="error small" role="alert">{encounterError}</p>
-            {:else if all === null}
-              <p class="muted" role="status">{strings.sessions.loading}</p>
-            {:else}
-            {#each scene.encounterIds as eid (eid)}
-              {@const e = encounterById.get(eid)}
-              {#if e}
-                {@const band = encounterCard(e, byKey, characters, budgets).band}
-                <div class="encounter">
-                  <a class="encounter-name" href="{encountersBase}/{e.id}">{e.name}</a>
-                  {#if band}<i class="ti {BAND_ICONS[band]} band" role="img" aria-label={strings.encounters.meter.bands[band]}></i>{/if}
-                  {#if e.status === "ready"}
-                    <a class="icon-btn" href="{encountersBase}/{e.id}/run" aria-label={t.runEncounter(e.name)}><i class="ti ti-player-play" aria-hidden="true"></i></a>
-                  {:else}
-                    <button class="icon-btn" disabled aria-label={t.runEncounter(e.name)}><i class="ti ti-player-play" aria-hidden="true"></i></button>
-                  {/if}
-                </div>
-              {:else}
-                <p class="muted">{strings.sessions.encounters.missing}</p>
-              {/if}
-            {/each}
+        <div class="foot">
+          <!-- Every NPC and location the session's scenes link: a section each that opens to its list. -->
+          {#each [["npcs", "ti-users", t.npcs, castNpcs], ["locations", "ti-map-pin", t.locations, castLocations]] as const as [key, icon, label, rows] (key)}
+            {#if rows.length}
+              {@const open = openList === key}
+              <section class="encounters" aria-label={label}>
+                <button class="list-head" aria-expanded={open} onclick={() => (openList = open ? null : key)}>
+                  <span class="label"><i class="ti {icon}" aria-hidden="true"></i> {label}</span>
+                  <span class="mono muted small">{fmt.format(rows.length)}</span>
+                  <i class="ti ti-chevron-down" class:flipped={open} aria-hidden="true"></i>
+                </button>
+                {#if open}
+                  {#each rows as r (r.entry.id)}
+                    <button class="encounter list-row" onclick={() => (key === "npcs" ? showNpc(r.entry as Npc) : showLocation(r.entry as Location))}>
+                      <span class="encounter-name">{r.entry.name || (key === "npcs" ? strings.sessions.manage.unnamedNpc : strings.sessions.manage.unnamedLocation)}</span>
+                      <span class="muted small">{t.inScenes(r.scenes.map((n) => fmt.format(n)))}</span>
+                    </button>
+                  {/each}
+                {/if}
+              </section>
             {/if}
-          </section>
-        {/if}
+          {/each}
+
+          <!-- The current scene's encounters, under the run sheet. -->
+          {#if scene && scene.encounterIds.length > 0}
+            <section class="encounters" aria-label={t.encounters}>
+              <span class="label"><i class="ti ti-swords" aria-hidden="true"></i> {t.encounters}</span>
+              {#if encounterError}
+                <p class="error small" role="alert">{encounterError}</p>
+              {:else if all === null}
+                <p class="muted" role="status">{strings.sessions.loading}</p>
+              {:else}
+              {#each scene.encounterIds as eid (eid)}
+                {@const e = encounterById.get(eid)}
+                {#if e}
+                  {@const band = encounterCard(e, byKey, characters, budgets).band}
+                  <div class="encounter">
+                    <a class="encounter-name" href="{encountersBase}/{e.id}">{e.name}</a>
+                    {#if band}<i class="ti {BAND_ICONS[band]} band" role="img" aria-label={strings.encounters.meter.bands[band]}></i>{/if}
+                    {#if e.status === "ready"}
+                      <a class="icon-btn" href="{encountersBase}/{e.id}/run" aria-label={t.runEncounter(e.name)}><i class="ti ti-player-play" aria-hidden="true"></i></a>
+                    {:else}
+                      <button class="icon-btn" disabled aria-label={t.runEncounter(e.name)}><i class="ti ti-player-play" aria-hidden="true"></i></button>
+                    {/if}
+                  </div>
+                {:else}
+                  <p class="muted">{strings.sessions.encounters.missing}</p>
+                {/if}
+              {/each}
+              {/if}
+            </section>
+          {/if}
+        </div>
       </div>
 
       <main class="col scene" aria-label={t.currentScene} use:keepScroll={{ id: "run-scene", url: page.url.href, ready: true }}>
@@ -422,7 +495,8 @@
                   {#if isEmpty(scene.summary)}
                     <p class="muted">{strings.sessions.world.nothingYet}</p>
                   {:else}
-                    <div class="prose notes what">{@html cleanHtml(scene.summary, { links: true, base: libraryHome() })}</div>
+                    <!-- svelte-ignore a11y_no_static_element_interactions: the tags inside are links or take the focus; this only hears them -->
+                    <div class="prose notes what" onclick={openTag} onkeydown={openTag}>{@html cleanHtml(scene.summary, { links: true, base: libraryHome() })}</div>
                   {/if}
                 </div>
                 <!-- The scene's checklist, in a narrow column on the right. -->
@@ -440,39 +514,7 @@
               {#if !location}
                 <p class="muted">{strings.sessions.scenes.noLocation}</p>
               {:else}
-                <section class="location">
-                  {#if banner}<img class="banner" src={pictureSrc(banner)} alt="" />{/if}
-                  <div class="location-body">
-                    <div class="location-text">
-                      <strong class="location-name">{location.name || strings.sessions.manage.unnamedLocation}</strong>
-                      {#each [["atmosphere", location.atmosphere], ["purpose", location.purpose], ["secrets", location.secrets]] as const as [key, html] (key)}
-                        {#if !isEmpty(html)}
-                          <div>
-                            <span class="label">{strings.sessions.locationFields[key]}</span>
-                            <div class="prose">{@html cleanHtml(html)}</div>
-                          </div>
-                        {/if}
-                      {/each}
-                    </div>
-                    <!-- The map and who's found here, in a narrow column on the right. -->
-                    {#if location.map || locationNpcs.length > 0}
-                      <div class="location-side">
-                        {#if location.map}
-                          <button class="chip-map" aria-label={t.openMap} onclick={() => mapDialog?.showModal()}><i class="ti ti-map" aria-hidden="true"></i> {t.map}</button>
-                        {/if}
-                        {#if locationNpcs.length > 0}
-                          <span class="label">{t.foundHere}</span>
-                          {#each locationNpcs as n (n.id)}
-                            <button class="person" onclick={() => showNpc(n)}>
-                              {#if n.portrait}<img class="face lg" src={pictureSrc(n.portrait)} alt="" />{:else}<span class="face lg" aria-hidden="true">{n.name.charAt(0)}</span>{/if}
-                              <span class="name"><strong>{n.name || strings.sessions.manage.unnamedNpc}</strong>{#if n.job}<span class="muted small">{n.job}</span>{/if}</span>
-                            </button>
-                          {/each}
-                        {/if}
-                      </div>
-                    {/if}
-                  </div>
-                </section>
+                {@render locationView(location)}
               {/if}
             {:else if tab === "notes"}
               <NoteList bind:notes={scene.notes} label={t.sceneNotes} />
@@ -506,6 +548,45 @@
       </aside>
     </div>
   </div>
+
+  {#snippet locationView(loc: Location)}
+    <!-- A location: its picture across the top, what it's like, and the map and who's found here on the right. -->
+    {@const banner = loc.pictures?.[0] ?? loc.map ?? null}
+    {@const here = loc.npcIds.flatMap((nid) => npcById.get(nid) ?? [])}
+      <section class="location">
+        {#if banner}<img class="banner" src={pictureSrc(banner)} alt="" />{/if}
+        <div class="location-body">
+          <div class="location-text">
+            <strong class="location-name">{loc.name || strings.sessions.manage.unnamedLocation}</strong>
+            {#each [["atmosphere", loc.atmosphere], ["purpose", loc.purpose], ["secrets", loc.secrets]] as const as [key, html] (key)}
+              {#if !isEmpty(html)}
+                <div>
+                  <span class="label">{strings.sessions.locationFields[key]}</span>
+                  <div class="prose">{@html cleanHtml(html)}</div>
+                </div>
+              {/if}
+            {/each}
+          </div>
+          <!-- The map and who's found here, in a narrow column on the right. -->
+          {#if loc.map || here.length > 0}
+            <div class="location-side">
+              {#if loc.map}
+                <button class="chip-map" aria-label={t.openMap} onclick={() => showMap(loc)}><i class="ti ti-map" aria-hidden="true"></i> {t.map}</button>
+              {/if}
+              {#if here.length > 0}
+                <span class="label">{t.foundHere}</span>
+                {#each here as n (n.id)}
+                  <button class="person" onclick={() => showNpc(n)}>
+                    {#if n.portrait}<img class="face lg" src={pictureSrc(n.portrait)} alt="" />{:else}<span class="face lg" aria-hidden="true">{n.name.charAt(0)}</span>{/if}
+                    <span class="name"><strong>{n.name || strings.sessions.manage.unnamedNpc}</strong>{#if n.job}<span class="muted small">{n.job}</span>{/if}</span>
+                  </button>
+                {/each}
+              {/if}
+            </div>
+          {/if}
+        </div>
+      </section>
+  {/snippet}
 
   {#snippet fold(key: string, label: string, meta: string | null, text: string | null)}
     {@const open = section === key}
@@ -570,10 +651,46 @@
     {/if}
   </dialog>
 
-  {#if location?.map}
-    <dialog bind:this={mapDialog} class="dialog map-dialog" aria-label={location.name}>
+  <dialog bind:this={entryDialog} class="dialog npc-dialog" aria-labelledby="entry-name" onclose={() => (shownEntry = null)}>
+    {#if shownEntry}
+      <header>
+        <h2 id="entry-name">{shownEntry.name}</h2>
+        <p class="muted">{[kindLabel(shownEntry.kind), shownEntry.preview?.source].filter(Boolean).join(" · ")}</p>
+      </header>
+      {#if shownEntry.error}
+        <p class="error" role="alert">{shownEntry.error}</p>
+      {:else if !shownEntry.preview}
+        <p class="muted" role="status">{strings.preview.loading}</p>
+      {:else}
+        <div class="prose">
+          {#if shownEntry.preview.facts.length}
+            <dl class="facts">
+              {#each shownEntry.preview.facts as fact (fact.label)}<dt>{fact.label}</dt><dd>{fact.value}</dd>{/each}
+            </dl>
+          {/if}
+          <!-- Rendered in Rust from the pack's text, with raw HTML, links and images removed. -->
+          {@html shownEntry.preview.html}
+        </div>
+      {/if}
+      <div class="dialog-actions">
+        <button class="btn" onclick={() => entryDialog?.close()}>{strings.sessions.locationFields.close}</button>
+      </div>
+    {/if}
+  </dialog>
+
+  <dialog bind:this={locationDialog} class="dialog location-dialog" aria-label={shownLocation?.name || strings.sessions.manage.unnamedLocation} onclose={() => (shownLocation = null)}>
+    {#if shownLocation}
+      {@render locationView(shownLocation)}
+      <div class="dialog-actions">
+        <button class="btn" onclick={() => locationDialog?.close()}>{strings.sessions.locationFields.close}</button>
+      </div>
+    {/if}
+  </dialog>
+
+  {#if mapOf?.map}
+    <dialog bind:this={mapDialog} class="dialog map-dialog" aria-label={mapOf.name} onclose={() => (mapOf = null)}>
       <div class="map-frame">
-        <NotesPanel topic="map" notes={{ description: "", pins: location.pins }} map={location.map} locked setMap={null} />
+        <NotesPanel topic="map" notes={{ description: "", pins: mapOf.pins }} map={mapOf.map} locked setMap={null} />
       </div>
       <div class="dialog-actions">
         <button class="btn" onclick={() => mapDialog?.close()}>{strings.sessions.locationFields.close}</button>
@@ -1081,6 +1198,11 @@
     overflow-x: auto;
   }
 
+  /* Every tag opens a popup, also an NPC's or location's (no address, so no pointer of its own). */
+  .what :global(a[data-kind]) {
+    cursor: pointer;
+  }
+
   /* One line each: the name (opens it in the builder), its difficulty and Run (Ready ones only). */
   .encounter {
     display: flex;
@@ -1112,11 +1234,44 @@
     font-size: var(--icon-size);
   }
 
+  /* NPCs, Locations and Encounters, at the bottom of the column. */
+  .foot {
+    display: flex;
+    flex-direction: column;
+    margin-top: auto;
+  }
+
+
+  /* NPCs' and Locations' heading opens and closes the list; a row opens its dialog. */
+  .list-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-text);
+    text-align: left;
+  }
+
+  .list-head .label {
+    flex: 1;
+  }
+
+  .list-row {
+    padding-right: var(--space-3);
+    color: var(--color-text);
+    text-align: left;
+  }
+
+  .list-row:hover {
+    border-color: var(--color-accent);
+  }
+
   .encounters {
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
-    margin-top: auto;
     padding-top: var(--space-4);
     border-top: var(--border-width) solid var(--color-border);
   }
@@ -1176,12 +1331,22 @@
     text-align: left;
   }
 
-  .npc-dialog {
-    max-height: 85vh;
+  /* An NPC's or location's details: wide and tall, scrolling inside when longer. */
+  .npc-dialog,
+  .location-dialog {
+    width: min(100% - 2 * var(--space-4), var(--detail-dialog-width));
+    max-height: 90vh;
     overflow-y: auto;
   }
 
-  .npc-dialog .prose {
+  /* Its own height: in the dialog's column it would shrink to fit and cut off its text (it hides what overflows, for
+     the picture's corners), where the dialog should scroll instead. */
+  .location-dialog .location {
+    flex: none;
+  }
+
+  .npc-dialog .prose,
+  .location-dialog .prose {
     max-width: none;
     margin: 0;
   }

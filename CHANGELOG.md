@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.10.14] - 2026-12-01
+
+### Added
+
+- Run session: NPCs and Locations sections above Encounters open to every NPC and location the session's scenes link, with the scenes that link each; clicking one opens its details.
+
+### Changed
+
+- Run session: clicking a tag in a scene's What happens opens a popup (an NPC's or location's details, or a Catalog entry's or character's preview) instead of leaving the session; tags show the hand cursor.
+- Run session: an NPC's and a location's details open in a wider dialog.
+
+### Fixed
+
+- Run session: a location's long text is no longer cut off in its dialog.
+
 ## [0.10.13] - 2026-12-01
 
 ### Added

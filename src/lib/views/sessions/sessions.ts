@@ -193,6 +193,20 @@ export function checkCounts(session: Session): { done: number; total: number } {
   return { done: all.filter((c) => c.done).length, total: all.length };
 }
 
+/** Every NPC and location the session's scenes link, each once in the order they first appear, with the numbers of
+ *  the scenes (from 1) that link it. */
+export function sessionCast(session: Session): { npcs: { id: string; scenes: number[] }[]; locations: { id: string; scenes: number[] }[] } {
+  const npcs = new Map<string, number[]>();
+  const locations = new Map<string, number[]>();
+  const add = (map: Map<string, number[]>, id: string, n: number) => map.set(id, [...(map.get(id) ?? []), n]);
+  session.scenes.forEach((s, i) => {
+    if (s.locationId) add(locations, s.locationId, i + 1);
+    new Set(s.npcIds).forEach((id) => add(npcs, id, i + 1));
+  });
+  const list = (map: Map<string, number[]>) => [...map].map(([id, scenes]) => ({ id, scenes }));
+  return { npcs: list(npcs), locations: list(locations) };
+}
+
 /** The campaign's encounters that are ready to run, by name. */
 export const readyToRun = (encounters: Encounter[]): Encounter[] =>
   encounters.filter((e) => e.status === "ready").toSorted((a, b) => a.name.localeCompare(b.name));

@@ -847,6 +847,8 @@ export const strings = {
       info: "Info",
       npcs: "NPCs",
       location: "Location",
+      locations: "Locations",
+      inScenes: (numbers: string[]) => `${numbers.length === 1 ? "Scene" : "Scenes"} ${numbers.join(", ")}`,
       map: "Map",
       openMap: "Open map",
       foundHere: "Found here",

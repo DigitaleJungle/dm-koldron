@@ -66,6 +66,7 @@
   .card {
     position: relative;
     flex: 1;
+    min-width: 0; /* never wider than its place: a long name is cut off with "…" rather than overflowing the next card */
     display: flex;
     flex-direction: column;
     gap: var(--space-4);

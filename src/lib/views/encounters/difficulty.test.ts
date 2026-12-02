@@ -44,4 +44,12 @@ describe("difficulty", () => {
     expect(difficulty([], goblins(1), table).band).toBeNull();
     expect(difficulty(party, [], table)).toMatchObject({ total: 0, band: null });
   });
+
+  it("scales the budgets up by the allies' XP against Moderate, leaving the encounter's XP alone", () => {
+    const wolf = { quantity: 2, xp: 50, ally: true }; // 100 XP on a Moderate of 300: every budget × 4/3
+    expect(difficulty(party, [...goblins(6), wolf], table)).toMatchObject({ budgets: [267, 400, 533], total: 300, band: "medium" });
+    expect(difficulty(party, goblins(6), table).band).toBe("medium");
+    expect(difficulty(party, [...goblins(8), wolf], table).band).toBe("medium"); // 400: Hard without the wolves
+    expect(difficulty(party, [{ ...wolf, xp: null }, ...goblins(1)], table)).toMatchObject({ unknownXp: 1, band: null });
+  });
 });

@@ -10,7 +10,7 @@ import { entryKey, rowKeys } from "./roster";
  * more than one in all is numbered on across its groups: Goblin 1–3, then Goblin 4–5. `hp`: the HP the DM set for that
  * monster in Prepare, or null for its stat block's.
  */
-export function rosterMonsters(rows: RosterEntry[]): { pack: string; index: string; name: string; group: string; hp: number | null }[] {
+export function rosterMonsters(rows: RosterEntry[]): { pack: string; index: string; name: string; group: string; hp: number | null; ally: boolean }[] {
   const keys = rowKeys(rows);
   const totals = new Map<string, number>();
   for (const row of rows) totals.set(entryKey(row), (totals.get(entryKey(row)) ?? 0) + row.quantity);
@@ -20,7 +20,7 @@ export function rosterMonsters(rows: RosterEntry[]): { pack: string; index: stri
       const n = (numbered.get(entryKey(row)) ?? 0) + 1;
       numbered.set(entryKey(row), n);
       const name = (totals.get(entryKey(row)) ?? 1) > 1 ? `${row.name} ${n}` : row.name;
-      return { pack: row.pack, index: row.index, name, group: keys[i], hp: row.hp?.[j] ?? null };
+      return { pack: row.pack, index: row.index, name, group: keys[i], hp: row.hp?.[j] ?? null, ally: !!row.ally };
     }),
   );
 }

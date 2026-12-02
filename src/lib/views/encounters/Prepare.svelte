@@ -390,10 +390,12 @@
     }
   });
   const rosterXp = $derived(roster.map((r) => monsterXp(byKey.get(entryKey(r))?.fields.xp)));
-  const result = $derived(difficulty(levels, roster.map((r, i) => ({ quantity: r.quantity, xp: rosterXp[i] })), budgets));
+  const result = $derived(difficulty(levels, roster.map((r, i) => ({ quantity: r.quantity, xp: rosterXp[i], ally: r.ally })), budgets));
 
   const cardMotion = () => ({ start: 0.85, duration: reduceMotion() ? 0 : 200 });
 
+  /** The roster's monsters on the party's side, for the Party card. */
+  const allies = $derived(roster.filter((r) => r.ally));
   const replaceRow = (row: RosterEntry, next: RosterEntry) => (roster = roster.map((r) => (r === row ? next : r)));
   const setQuantity = (row: RosterEntry, quantity: number) => replaceRow(row, withQuantity(row, quantity));
 
@@ -683,6 +685,7 @@
                 <li
                   class="tile"
                   class:open={detailsKey === keys[i]}
+                  class:ally={row.ally}
                   transition:scale={cardMotion()}
                   animate:flip={{ duration: cardMotion().duration }}
                   onclick={(e) => !(e.target as Element).closest("button, select") && toggleDetails(keys[i])}
@@ -718,6 +721,13 @@
                     <h3>
                       <button class="tile-name" aria-expanded={detailsKey === keys[i]} aria-controls="monster-details" onclick={() => toggleDetails(keys[i])}>{row.name}</button>
                     </h3>
+                    {#if !locked}
+                      <!-- On the party's side: shown with the party, making it stronger (it scales the budgets). -->
+                      <button class="icon-btn tile-ally" aria-pressed={!!row.ally} aria-label={t.roster.ally(row.name)} onclick={() => replaceRow(row, { ...row, ally: row.ally ? undefined : true })}>
+                        <i class="ti ti-users-plus" aria-hidden="true"></i>
+                      </button>
+                    {/if}
+                    {#if row.ally}<p class="tile-meta ally-tag">{t.roster.allyTag}</p>{/if}
                     {#if !locked && row.quantity > 1}
                       <!-- Two groups of the same monster, each rolling its own initiative in Run. -->
                       <button class="icon-btn tile-split" aria-label={t.roster.split(row.name)} onclick={() => (roster = splitRow(roster, i))}>
@@ -774,6 +784,17 @@
                     <button class="chip" aria-pressed={partyMode === mode} disabled={locked} onclick={() => (partyMode = mode)}>{t.party.modes[mode]}</button>
                   {/each}
                 </div>
+                {#if allies.length}
+                  <!-- Allies: the roster's monsters on the party's side (their tile's toggle sets it). -->
+                  <ul class="party-cards allies" aria-label={t.party.allies}>
+                    {#each allies as a, i (i)}
+                      <li class="ally-card">
+                        {#if pictures[entryKey(a)]}<img class="hex" src={pictures[entryKey(a)]} alt="" />{:else}<span class="hex no-picture" aria-hidden="true">{a.name.charAt(0)}</span>{/if}
+                        <span class="ally-name"><strong>{a.name}</strong><span class="muted">{t.roster.allyTag}{a.quantity > 1 ? ` · ×${a.quantity}` : ""}</span></span>
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
                 {#if partyError}
                   <p class="error">{partyError}</p>
                 {:else if characters === null}
@@ -812,7 +833,7 @@
         </div>
 
         <aside class="side">
-          <DifficultyMeter {result} partySize={party.length} monsterCount={roster.length} hasBudgets={budgets.length > 0} {budgetError} />
+          <DifficultyMeter {result} partySize={party.length} monsterCount={roster.filter((r) => !r.ally).length} hasBudgets={budgets.length > 0} {budgetError} />
           <div class="buttons">
             <button class="btn topic" aria-pressed={topic === "party"} aria-controls="encounter-party" onclick={() => toggleTopic("party")}>
               <i class="ti ti-users" aria-hidden="true"></i>
@@ -1219,8 +1240,56 @@
     height: var(--roster-touch-size);
   }
 
-  .minimized .tile-split {
+  .minimized .tile-split,
+  .minimized .tile-ally {
     display: none;
+  }
+
+  /* The ally toggle, across from Split; an ally's tile has an accent border. */
+  .tile-ally {
+    position: absolute;
+    left: var(--space-1);
+    bottom: var(--space-1);
+    width: var(--roster-touch-size);
+    height: var(--roster-touch-size);
+  }
+
+  .tile-ally[aria-pressed="true"] {
+    color: var(--color-accent);
+  }
+
+  .tile.ally {
+    border-color: var(--color-accent);
+  }
+
+  .ally-tag {
+    color: var(--color-accent);
+  }
+
+  /* An ally in the Party card: its picture and name, after the characters' cards' grid. */
+  .allies {
+    margin-top: 0;
+  }
+
+  .ally-card {
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border: var(--border-width) solid var(--color-accent);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+  }
+
+  .ally-card .hex {
+    flex: none;
+    width: var(--control-height-xl);
+    height: var(--control-height-xl);
+  }
+
+  .ally-name {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
   }
 
   .tile-remove:hover {

@@ -4,7 +4,8 @@ import type { Picture } from "$lib/api/campaigns";
 
 /** One roster row: a pack's monster and how many; name and source keep it readable when its pack is off. `hp`: each
  * monster's HP as the DM set it, in order (at most `quantity`); missing or null: its stat block's. */
-export type RosterEntry = { pack: string; index: string; name: string; source: string; quantity: number; hp?: (number | null)[] };
+/** `ally`: on the party's side (shown with the party; it makes the party stronger, scaling the budgets). */
+export type RosterEntry = { pack: string; index: string; name: string; source: string; quantity: number; hp?: (number | null)[]; ally?: boolean };
 
 /** Draft while being prepared; Ready is locked in Prepare and can be run. */
 export type EncounterStatus = "draft" | "ready";
@@ -58,6 +59,8 @@ export type Combatant = {
   name: string;
   /** A short label to match a monster to its mini on the table; "" without one. */
   label: string;
+  /** A monster on the party's side (from an ally roster row). */
+  ally: boolean;
   initiative: number | null;
   initiativeBonus: number;
   hp: number;

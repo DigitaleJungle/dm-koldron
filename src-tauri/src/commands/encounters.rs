@@ -38,6 +38,10 @@ pub struct RosterEntry {
     /// Each monster's HP as the DM set it, in order (at most `quantity`); missing or null: its stat block's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hp: Vec<Option<u32>>,
+    /// On the party's side: shown with the party, and it makes the party stronger (scaling the budgets) rather than
+    /// adding to the encounter's XP.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ally: bool,
 }
 
 /// The DM's notes: a text (shown as "Notes"; stored as its first name, `description`) and the pins on the map.
@@ -316,6 +320,9 @@ pub struct Combatant {
     /// A short label the DM gives a monster to match its mini on the table ("red base"); empty without one.
     #[serde(default)]
     pub label: String,
+    /// A monster on the party's side (from an ally roster row).
+    #[serde(default)]
+    pub ally: bool,
     #[serde(default)]
     pub initiative: Option<i32>,
     #[serde(default)]
@@ -517,7 +524,7 @@ mod tests {
     }
 
     fn goblins(quantity: u32) -> RosterEntry {
-        RosterEntry { pack: "srd".into(), index: "goblin-warrior".into(), name: "Goblin Warrior".into(), source: "SRD".into(), quantity, hp: vec![] }
+        RosterEntry { pack: "srd".into(), index: "goblin-warrior".into(), name: "Goblin Warrior".into(), source: "SRD".into(), quantity, hp: vec![], ally: false }
     }
 
     fn encounter(name: &str, monsters: Vec<RosterEntry>) -> Encounter {
@@ -535,6 +542,12 @@ mod tests {
         assert!(matches!(save(&dir, Encounter { notes: off, ..saved.clone() }, 2), Err(StorageError::Invalid(_))));
         let long = Notes { pins: vec![Pin { title: "x".repeat(MAX_NAME_LEN + 1), ..pin(0.5) }], ..Notes::default() };
         assert!(matches!(save(&dir, Encounter { notes: long, ..saved.clone() }, 2), Err(StorageError::Invalid(_))));
+        // An ally row is saved as one; older rosters read as enemies, and an enemy row is saved without the flag.
+        let ally = save(&dir, Encounter { monsters: vec![RosterEntry { ally: true, ..goblins(2) }], ..saved.clone() }, 3).unwrap();
+        assert!(get(&dir, &ally.id).unwrap().monsters[0].ally);
+        let older: RosterEntry = serde_json::from_str(r#"{"pack":"srd","index":"wolf","name":"Wolf","source":"SRD","quantity":1}"#).unwrap();
+        assert!(!older.ally);
+        assert!(!serde_json::to_string(&goblins(1)).unwrap().contains("ally"));
         let old: Pin = serde_json::from_str(r#"{"x":0.1,"y":0.2,"text":"Old"}"#).unwrap();
         assert_eq!(old.title, "");
 
@@ -616,7 +629,7 @@ mod tests {
     }
 
     fn combatant(id: &str) -> Combatant {
-        Combatant { id: id.into(), kind: CombatantKind::Monster, pack: "srd".into(), index: "goblin-warrior".into(), character: String::new(), group: String::new(), name: "Goblin".into(), label: String::new(), initiative: Some(12), initiative_bonus: 2, hp: 7, max_hp: 7, temp_hp: 0, ac: Some(15), concentrating: false, conditions: vec![], death_successes: 0, death_failures: 0 }
+        Combatant { id: id.into(), kind: CombatantKind::Monster, pack: "srd".into(), index: "goblin-warrior".into(), character: String::new(), group: String::new(), name: "Goblin".into(), label: String::new(), ally: false, initiative: Some(12), initiative_bonus: 2, hp: 7, max_hp: 7, temp_hp: 0, ac: Some(15), concentrating: false, conditions: vec![], death_successes: 0, death_failures: 0 }
     }
 
     fn run_of(combatants: Vec<Combatant>) -> Run {

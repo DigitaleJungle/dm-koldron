@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.10.15] - 2026-12-02
+
+### Added
+
+- Encounter builder: a monster tile's toggle puts it on the party's side as an ally; allies show in the Party card and make the party stronger, scaling the difficulty budgets by their XP against Moderate.
+- Encounter list: allies are left out of a card's collage and monster count and named in its party line.
+- Run: allies fight like monsters, marked Ally in the initiative order and the selected combatant's header.
+
+### Fixed
+
+- A character card with a long name no longer overlaps the next card; the name is cut off instead.
+
 ## [0.10.14] - 2026-12-01
 
 ### Added

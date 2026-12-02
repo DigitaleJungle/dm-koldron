@@ -516,6 +516,7 @@ export const strings = {
       party: (n: number, low: number | null, high: number | null) =>
         low === null || high === null ? `${n} ${n === 1 ? "character" : "characters"}` : `${n} × lvl ${low === high ? low : `${low}–${high}`}`,
       noParty: "No party",
+      ally: (name: string, n: number) => (n > 1 ? `${name} ×${n}` : name),
       lookupError: (reason: string) => `Couldn't load the monsters, so there's no difficulty or pictures. ${reason}`,
     },
     newTitle: "New encounter",
@@ -583,6 +584,7 @@ export const strings = {
     },
     party: {
       title: "Party",
+      allies: "Allies",
       mode: "Who fights",
       modes: { party: "Party", custom: "Custom" },
       loading: "Loading characters…",
@@ -602,6 +604,8 @@ export const strings = {
       split: (name: string) => `Split ${name} into two groups`,
       packOff: "Its pack is switched off",
       version: (name: string) => `Which ${name}`,
+      ally: (name: string) => `${name} on the party's side`,
+      allyTag: "Ally",
     },
     meter: {
       title: "Difficulty",
@@ -661,6 +665,7 @@ export const strings = {
       // The initiative order
       order: "Initiative order",
       pc: "PC",
+      ally: "Ally",
       armorClass: "Armor class",
       select: (name: string) => `Select ${name}`,
       removeCondition: (condition: string, name: string) => `Remove ${condition} from ${name}`,

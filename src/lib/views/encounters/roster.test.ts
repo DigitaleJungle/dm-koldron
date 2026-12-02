@@ -34,6 +34,9 @@ describe("roster", () => {
   it("never adds past the most of one monster", () => {
     const full = [{ ...addToRoster([], goblin("srd"))[0], quantity: MAX_QUANTITY }];
     expect(addToRoster(full, goblin("srd"))[0].quantity).toBe(MAX_QUANTITY);
+    // An ally row of it stays as it is: the new one is an enemy row.
+    const ally = [{ ...addToRoster([], goblin("srd"))[0], ally: true }];
+    expect(addToRoster(ally, goblin("srd")).map((r) => [r.quantity, !!r.ally])).toEqual([[1, true], [1, false]]);
   });
 
   it("finds every version of a bundled monster with its own XP, and nothing for a pack that's off", () => {

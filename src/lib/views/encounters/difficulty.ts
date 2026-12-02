@@ -10,7 +10,7 @@ export type Band = (typeof BANDS)[number];
 export const bandEdges = (budgets: [number, number, number]) => [budgets[0] / 2, ...budgets];
 
 export type Difficulty = {
-  /** Summed [Low, Moderate, High] budgets of the characters with a known level. */
+  /** Summed [Low, Moderate, High] budgets of the characters with a known level, scaled up by the allies (see `difficulty`). */
   budgets: [number, number, number];
   total: number;
   missingLevels: number;
@@ -23,8 +23,10 @@ export type Difficulty = {
 /** A monster entry's XP, or null when it has none usable; unknown XP never becomes zero. */
 export const monsterXp = (xp: unknown): number | null => (typeof xp === "number" && Number.isInteger(xp) && xp >= 0 ? xp : null);
 
-/** `levels` per selected character (null when unknown), `monsters` per roster row (xp null when unknown). */
-export function difficulty(levels: (number | null)[], monsters: { quantity: number; xp: number | null }[], table: Budget[]): Difficulty {
+/** `levels` per selected character (null when unknown), `monsters` per roster row (xp null when unknown). Allies don't
+ *  add to the encounter's XP: they make the party stronger, each budget multiplied by (Moderate + the allies' XP) /
+ *  Moderate, so the bands keep their proportions (our own rule: the 2024 tables have none for allies). */
+export function difficulty(levels: (number | null)[], monsters: { quantity: number; xp: number | null; ally?: boolean }[], table: Budget[]): Difficulty {
   const budgets: [number, number, number] = [0, 0, 0];
   let missingLevels = 0;
   for (const level of levels) {
@@ -32,7 +34,10 @@ export function difficulty(levels: (number | null)[], monsters: { quantity: numb
     if (!row) missingLevels++;
     else [row.low, row.moderate, row.high].forEach((xp, i) => (budgets[i] += xp));
   }
-  const total = monsters.reduce((sum, m) => sum + (m.xp ?? 0) * m.quantity, 0);
+  const xpOf = (ally: boolean) => monsters.filter((m) => !!m.ally === ally).reduce((sum, m) => sum + (m.xp ?? 0) * m.quantity, 0);
+  const scale = budgets[1] > 0 ? (budgets[1] + xpOf(true)) / budgets[1] : 1;
+  budgets.forEach((xp, i) => (budgets[i] = Math.round(xp * scale)));
+  const total = xpOf(false);
   const unknownXp = monsters.filter((m) => m.xp === null).length;
   const complete = table.length > 0 && missingLevels === 0 && unknownXp === 0;
   const edge = bandEdges(budgets).findIndex((xp) => total <= xp);

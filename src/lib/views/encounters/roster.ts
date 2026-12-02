@@ -55,10 +55,11 @@ export const asVersion = (row: RosterEntry, v: CatalogRow): RosterEntry => ({ ..
 /** The most of one monster in a roster; Rust refuses to save more. */
 export const MAX_QUANTITY = 999;
 
-/** Adds a monster, or one more of it (up to MAX_QUANTITY) when that pack entry is already there. */
+/** Adds a monster, or one more of it (up to MAX_QUANTITY) when that pack entry is already there as an enemy (an ally
+ *  row is left alone: a new enemy row is added). */
 export function addToRoster(roster: RosterEntry[], monster: CatalogRow): RosterEntry[] {
   const key = entryKey(monster);
-  const found = roster.find((r) => entryKey(r) === key);
+  const found = roster.find((r) => entryKey(r) === key && !r.ally);
   return found
     ? roster.map((r) => (r === found ? withQuantity(r, Math.min(r.quantity + 1, MAX_QUANTITY)) : r))
     : [...roster, { pack: monster.pack, index: monster.index, name: monster.name, source: monster.source, quantity: 1 }];

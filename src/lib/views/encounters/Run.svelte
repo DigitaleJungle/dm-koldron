@@ -93,6 +93,7 @@
     character: "",
     group: "",
     label: "",
+    ally: false,
     initiative: null,
     initiativeBonus: 0,
     tempHp: 0,
@@ -104,7 +105,7 @@
 
   /** A monster from its entry: its HP (or `setHp`, set in Prepare), AC and the DEX modifier as initiative bonus (when
    * its pack is on). */
-  async function monsterCombatant(pack: string, index: string, name: string, group: string, setHp: number | null = null): Promise<Combatant> {
+  async function monsterCombatant(pack: string, index: string, name: string, group: string, setHp: number | null = null, ally = false): Promise<Combatant> {
     const m = (await entryOf(pack, index).catch(() => null))?.entry;
     const hp = setHp ?? (typeof m?.hit_points === "number" ? m.hit_points : 0);
     const ac = m?.armor_class?.[0]?.value;
@@ -116,6 +117,7 @@
       index,
       group,
       name,
+      ally,
       initiativeBonus: typeof m?.dexterity === "number" ? modifier(m.dexterity) : 0,
       hp,
       maxHp: hp,
@@ -152,7 +154,7 @@
   /** Round 0: the roster's monsters (one roll per entry) and the encounter's party. */
   async function newRun(e: Encounter, list: Character[]): Promise<Run> {
     // All at once: each lookup and roll is a trip to Rust, and one after another they add up.
-    const combatants = await Promise.all(R.rosterMonsters(e.monsters).map((m) => monsterCombatant(m.pack, m.index, m.name, m.group, m.hp)));
+    const combatants = await Promise.all(R.rosterMonsters(e.monsters).map((m) => monsterCombatant(m.pack, m.index, m.name, m.group, m.hp, m.ally)));
     // One roll per group.
     await Promise.all(
       [...new Set(combatants.map((c) => c.group))].map(async (group) => {
@@ -786,6 +788,7 @@
               <div class="who">
                 <span class="name-line">
                   <strong>{c.name}</strong>
+                  {#if c.ally}<span class="ally-tag small">{t.ally}</span>{/if}
                   {#if c.label}<span class="muted small">{c.label}</span>{/if}
                 </span>
                 {#if dying}
@@ -829,7 +832,7 @@
           <div class="main-head">
             {@render hex(selected, "big-hex")}
             <div class="who">
-              <h2 class="main-name">{selected.name}{#if selected.label}<span class="muted main-label">{selected.label}</span>{/if}</h2>
+              <h2 class="main-name">{selected.name}{#if selected.ally}<span class="ally-tag main-label">{t.ally}</span>{/if}{#if selected.label}<span class="muted main-label">{selected.label}</span>{/if}</h2>
               <span class="muted small">{selectedLine(selected)}</span>
             </div>
           </div>
@@ -1240,6 +1243,12 @@
 
   .init-field {
     width: var(--level-input-width);
+  }
+
+  /* A monster on the party's side. */
+  .ally-tag {
+    color: var(--color-accent);
+    font-weight: var(--weight-bold);
   }
 
   .label-input {

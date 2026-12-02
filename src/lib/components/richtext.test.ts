@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { Editor } from "@tiptap/core";
 import { describe, expect, it } from "vitest";
-import { editorExtensions } from "./editorSchema";
+import { TextSelection } from "@tiptap/pm/state";
+import { cellStep, editorExtensions } from "./editorSchema";
 import { cleanHtml, isEmpty, tagsIn } from "./richtext";
 
 const goblin = '<a data-kind="monsters" data-pack="srd" data-index="goblin">Goblin</a>';
@@ -120,5 +121,36 @@ describe("NPC and location tags", () => {
 
   it("keeps a world tag through the editor", () => {
     expect(roundTrip(`<p>${npc}</p>`)).toBe(`<p>${npc}</p>`);
+  });
+});
+
+describe("arrow keys at a table cell's edge", () => {
+  // Before | A B | C D | After: a cell holds its text itself, so each cell's text is its own textblock.
+  const doc = "<p>Before</p><table><tbody><tr><td>A</td><td>B</td></tr><tr><td>C</td><td>D</td></tr></tbody></table><p>After</p>";
+  const editor = new Editor({ element: document.createElement("div"), extensions: editorExtensions(true, { items: () => [] }), content: doc });
+  const posOf = (text: string) => {
+    let at = -1;
+    editor.state.doc.descendants((node, pos) => void (node.isText && node.text === text && at < 0 && (at = pos)));
+    return at;
+  };
+  /** The text the cursor lands in after the step from `text` (at its start or end). */
+  const step = (text: string, end: boolean, axis: "horiz" | "vert", dir: 1 | -1) => {
+    const state = editor.state.apply(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, posOf(text) + (end ? text.length : 0))));
+    return cellStep(state, axis, dir)?.$head.parent.textContent;
+  };
+
+  it("moves to the next cell across and down, and out of the table past its edges", () => {
+    expect(step("A", true, "horiz", 1)).toBe("B");
+    expect(step("B", true, "horiz", 1)).toBe("C"); // the end of a row: the next row's first cell
+    expect(step("B", false, "horiz", -1)).toBe("A");
+    expect(step("A", false, "vert", 1)).toBe("C");
+    expect(step("D", false, "vert", -1)).toBe("B");
+    expect(step("A", false, "vert", -1)).toBe("Before");
+    expect(step("D", true, "vert", 1)).toBe("After");
+    expect(step("D", true, "horiz", 1)).toBe("After");
+  });
+
+  it("leaves the keys alone outside a table", () => {
+    expect(step("Before", true, "vert", 1)).toBeUndefined();
   });
 });

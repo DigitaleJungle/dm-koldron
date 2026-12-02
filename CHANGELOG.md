@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.10.16] - 2026-12-02
+
+### Fixed
+
+- Rich text and homebrew fields: the arrow keys at the edge of a table cell move to the next cell that way, or out of the table past its edge, instead of jumping around.
+
 ## [0.10.15] - 2026-12-02
 
 ### Added

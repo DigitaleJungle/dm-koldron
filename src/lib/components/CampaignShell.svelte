@@ -254,6 +254,9 @@
     flex: none;
     width: var(--logo-size);
     height: var(--logo-size);
+    padding: var(--logo-tile-padding);
+    background: var(--logo-tile);
+    border-radius: var(--radius-md);
   }
 
   .app-name {

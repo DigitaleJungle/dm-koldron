@@ -13,6 +13,7 @@
   import { strings } from "$lib/strings";
   import { campaignScreenAddress, libraryTabAddress } from "$lib/views/search/search";
   import { version } from "../../../../package.json";
+  import logo from "../../../../src-tauri/icons/source.svg?raw";
 
   const t = strings.start;
   const formatDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -99,6 +100,8 @@
   </nav>
 
   <main>
+    <!-- Inline, so the stroke can come from a theme token. Our own file, so @html is safe. -->
+    <span class="logo" aria-hidden="true">{@html logo}</span>
     <h1>{strings.appName}</h1>
 
     <div class="search"><SearchBar large /></div>
@@ -213,6 +216,29 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-5);
+  }
+
+  .logo {
+    display: block;
+    width: var(--logo-size-large);
+    height: var(--logo-size-large);
+    margin: 0 auto;
+  }
+
+  .logo :global(svg) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+
+  /* Behind the fill, so only the outer half shows: twice the width for the visible size. */
+  .logo :global(#Background) {
+    stroke: var(--logo-stroke);
+    stroke-width: calc(2 * var(--logo-stroke-size));
+    stroke-linejoin: round;
+    paint-order: stroke;
+    vector-effect: non-scaling-stroke;
   }
 
   h1 {

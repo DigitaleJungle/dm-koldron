@@ -206,12 +206,15 @@
   .logo {
     flex: none;
     display: flex;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-md);
   }
 
   .logo img {
     width: var(--logo-size);
     height: var(--logo-size);
+    padding: var(--logo-tile-padding);
+    background: var(--logo-tile);
+    border-radius: var(--radius-md);
   }
 
   /* Always as wide as the column button, shown or not. */

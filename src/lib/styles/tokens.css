@@ -128,7 +128,12 @@
   --control-height-xl: 64px;
   --sidebar-width: 240px;
   --sidebar-collapsed-width: 64px;
-  --logo-size: 28px;
+  --logo-size: 36px;
+  --logo-size-large: 160px;
+  --logo-tile: transparent; /* dark theme: a light square behind the small logo */
+  --logo-tile-padding: 0; /* dark theme: room between the small logo and its square */
+  --logo-stroke: transparent; /* dark theme: a light stroke around the large logo, so it stands off the page */
+  --logo-stroke-size: 3px; /* the visible width of that stroke */
   --content-max-width: 1280px;
   /* Tabler at 1.5px stroke: 16 in dense lists, 20 in buttons and inputs, 24 in navigation. */
   --icon-size-sm: 16px;
@@ -287,6 +292,9 @@
   --line: #3a3c41;
   --potion: #8fd16a;
   --potion-glow: #8fd16a;
+  --logo-stroke: var(--ink);
+  --logo-tile: var(--ink);
+  --logo-tile-padding: 2px;
   --ember: #e2733a;
   --iron: #2e3034;
   --danger: #f4a3a8;

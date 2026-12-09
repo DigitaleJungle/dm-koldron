@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.0.0] - 2026-12-09
+
+### Added
+
+- The Koldron logo above the app name on the Start screen, with a light outline in dark mode.
+
+### Changed
+
+- The app icon is now the Koldron cauldron instead of the blue K: the window, taskbar, installer and favicon, and the small logo in the campaign sidebar and the Library (on a light square in dark mode).
+
 ## [0.10.17] - 2026-12-09
 
 ### Fixed

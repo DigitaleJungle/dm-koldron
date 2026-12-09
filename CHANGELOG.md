@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.1] - 2026-12-09
+
+### Fixed
+
+- Clicking the new-version notification now opens Settings on About, instead of only closing the notification.
+
 ## [1.0.0] - 2026-12-09
 
 ### Added

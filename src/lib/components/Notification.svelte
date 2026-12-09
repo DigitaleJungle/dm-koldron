@@ -26,8 +26,10 @@
         in:fly={motion()}
         out:fade|global={fadeOut()}
         onclick={() => {
+          // Before dismiss: `action` is read from the notification, which dismiss clears.
+          const run = action?.run;
           dismiss();
-          action?.run();
+          run?.();
         }}
       >
         <span class="message">

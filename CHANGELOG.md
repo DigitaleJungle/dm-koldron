@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.0.2] - 2026-12-09
+
+### Added
+
+- Addons can send a body with net.fetch (POST, up to 50 MB) and get error answers back with their status (errors: "return").
+- Addons can sign the user in to another service in the system browser (auth.signIn, auth.cancel; new permission auth).
+- Addons can send messages to another addon's background page and get its answer (addons.request, addons.respond; new permission addons:<id>).
+
+### Changed
+
+- A net.fetch request may take up to 5 minutes instead of 2.
+- Installing an addon lists every permission it asks for in words.
+
 ## [1.0.1] - 2026-12-09
 
 ### Fixed

@@ -7,6 +7,7 @@
   import { clearProgressOf, packProgress } from "$lib/stores/packProgress.svelte";
   import { registerPanel, unsavedPanels } from "$lib/stores/settingsPanels.svelte";
   import { strings } from "$lib/strings";
+  import { registerBackground } from "$lib/stores/addonRequests";
   import { answer, isCall } from "./addonBridge";
 
   // One page of an addon, in a sandboxed frame: scripts run, but with an opaque origin, so it can't reach this window,
@@ -92,6 +93,11 @@
   const theme = () => document.documentElement.dataset.theme ?? "light";
   // Settings → Animations (?motion=reduce|full): the frame only sees the OS's reduce-motion otherwise.
   const motion = () => document.documentElement.dataset.motion ?? "full";
+
+  // A background page takes other addons' requests (`addons.request`) once it has loaded.
+  $effect(() => {
+    if (hidden && loaded && frame) return registerBackground(addon.id, (event) => frame?.contentWindow?.postMessage(event, "*"));
+  });
 
   $effect(() => {
     const sent = $state.snapshot(context);

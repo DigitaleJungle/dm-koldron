@@ -454,31 +454,95 @@ fn check_headers(headers: &[(String, String)]) -> Result<(), StorageError> {
     Ok(())
 }
 
-/// `net.fetch`: a GET (or a POST without a body) over https to a host the addon's manifest names (`net:<host>`), with
-/// the headers it gives. The body comes back as bytes; an error status is an error that names it.
+/// The largest body `net.fetch` sends.
+const MAX_SEND: usize = 50 * 1024 * 1024;
+
+/// `net.fetch`'s options, URL-encoded JSON in the request's `options` header (the body is the raw request body).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FetchOptions {
+    url: String,
+    method: Option<String>,
+    #[serde(default)]
+    headers: Vec<(String, String)>,
+    /// `errors: "return"`: every status is an answer (its status before the body), not an error for 4xx/5xx.
+    #[serde(default)]
+    keep_errors: bool,
+}
+
+/// Whether the request is a POST: `method` is GET (the default) or POST, and only a POST has a body.
+fn fetch_is_post(method: Option<&str>, body_len: usize) -> Result<bool, StorageError> {
+    let post = match method.unwrap_or("GET") {
+        "GET" => false,
+        "POST" => true,
+        other => return Err(StorageError::Invalid(format!("net.fetch can't send a {other} request."))),
+    };
+    if body_len > MAX_SEND {
+        return Err(StorageError::Invalid(format!("net.fetch sends a body of at most {} MB.", MAX_SEND / 1024 / 1024)));
+    }
+    if body_len > 0 && !post {
+        return Err(StorageError::Invalid("net.fetch sends a body only with POST.".into()));
+    }
+    Ok(post)
+}
+
+/// `net.fetch`: a GET or a POST (with an optional body) over https to a host the addon's manifest names
+/// (`net:<host>`), with the headers it gives. The body comes back as bytes; an error status is an error that names
+/// it, or with `keepErrors` an answer: then the status comes first, as two big-endian bytes.
 #[tauri::command]
-pub async fn addon_fetch(app: AppHandle, addon: String, url: String, method: Option<String>, headers: Option<Vec<(String, String)>>) -> Result<ipc::Response, StorageError> {
+pub async fn addon_fetch(app: AppHandle, request: ipc::Request<'_>) -> Result<ipc::Response, StorageError> {
+    let header = |key: &str| request.headers().get(key).and_then(|v| v.to_str().ok()).map(str::to_string);
+    let (Some(addon), Some(options)) = (header("addon"), header("options")) else {
+        return Err(StorageError::Invalid("net.fetch needs the addon and its options.".into()));
+    };
+    let options: FetchOptions = serde_json::from_str(&percent_decode(&options, false)).map_err(|e| StorageError::Invalid(format!("net.fetch's options: {e}")))?;
+    let body = match request.body() {
+        ipc::InvokeBody::Raw(bytes) => bytes.clone(),
+        ipc::InvokeBody::Json(_) => Vec::new(),
+    };
     blocking(move || {
+        let FetchOptions { url, method, headers, keep_errors } = options;
         let found = self::addon(&app, &addon)?;
         require_net(found, &url)?;
-        let headers = headers.unwrap_or_default();
         check_headers(&headers)?;
-        let post = match method.as_deref().unwrap_or("GET") {
-            "GET" => false,
-            "POST" => true,
-            other => return Err(StorageError::Invalid(format!("net.fetch can't send a {other} request."))),
-        };
+        let post = fetch_is_post(method.as_deref(), body.len())?;
         static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-        // https_only: a redirect can't take the request to plain http. Redirects are followed by `follow`.
-        let agent = AGENT.get_or_init(|| ureq::Agent::config_builder().https_only(true).max_redirects(0).timeout_global(Some(Duration::from_secs(120))).build().into());
+        // https_only: a redirect can't take the request to plain http. Redirects are followed by `follow`; error
+        // statuses are read here, so `keepErrors` can hand them over.
+        let agent = AGENT.get_or_init(|| {
+            ureq::Agent::config_builder().https_only(true).max_redirects(0).http_status_as_error(false).timeout_global(Some(Duration::from_secs(300))).build().into()
+        });
         let mut response = follow(found, &url, |url, keep_method| match post && keep_method {
-            true => headers.iter().fold(agent.post(url), |r, (k, v)| r.header(k, v)).send_empty(),
+            true => headers.iter().fold(agent.post(url), |r, (k, v)| r.header(k, v)).send(&body[..]),
             false => headers.iter().fold(agent.get(url), |r, (k, v)| r.header(k, v)).call(),
         })?;
-        let body = response.body_mut().with_config().limit(MAX_BYTES).read_to_vec().map_err(|e| StorageError::Io(format!("{}: {e}", shown_url(&url))))?;
-        Ok(ipc::Response::new(body))
+        let status = response.status().as_u16();
+        if status >= 400 && !keep_errors {
+            return Err(StorageError::Io(format!("{}: http status: {status}", shown_url(&url))));
+        }
+        let read = response.body_mut().with_config().limit(MAX_BYTES).read_to_vec().map_err(|e| StorageError::Io(format!("{}: {e}", shown_url(&url))))?;
+        Ok(ipc::Response::new(if keep_errors { [status.to_be_bytes().as_slice(), &read].concat() } else { read }))
     })
     .await
+}
+
+/// Decodes `%XX` escapes (and `+` as a space with `plus`, as in a query); invalid escapes stay as they are.
+fn percent_decode(text: &str, plus: bool) -> String {
+    let (bytes, mut out, mut i) = (text.as_bytes(), Vec::with_capacity(text.len()), 0);
+    while i < bytes.len() {
+        let hex = |b: u8| (b as char).to_digit(16);
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(h), Some(l)) = (hex(bytes[i + 1]), hex(bytes[i + 2]))
+        {
+            out.push((h * 16 + l) as u8);
+            i += 3;
+            continue;
+        }
+        out.push(if plus && bytes[i] == b'+' { b' ' } else { bytes[i] });
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 // --- Search ----------------------------------------------------------------------------------------------------------
@@ -1494,6 +1558,147 @@ fn open_in_browser(_url: &str) -> Result<(), StorageError> {
     Err(StorageError::Invalid("Opening a link isn't supported on this system.".into()))
 }
 
+// --- Sign-in (OAuth for desktop apps, RFC 8252) -----------------------------------------------------------------------
+
+/// How long `auth.signIn` waits for the browser to come back.
+const SIGN_IN_WAIT: Duration = Duration::from_secs(5 * 60);
+/// Where the browser comes back to, on the port the listener got.
+const CALLBACK_PATH: &str = "/auth/callback";
+const CALLBACK_PAGE: &str = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>DM's Koldron</title></head>\
+    <body style=\"font-family: system-ui, sans-serif; margin: 3rem;\"><p>You can close this tab and go back to DM's Koldron.</p></body></html>";
+
+/// Each addon's waiting sign-in, by number: a newer one or `auth.cancel` takes its place, which stops it.
+fn sign_ins() -> std::sync::MutexGuard<'static, BTreeMap<String, u64>> {
+    static WAITING: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
+    WAITING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignedIn {
+    /// The address the browser came back to, as put in the sign-in URL (the token exchange needs it again).
+    redirect_uri: String,
+    /// The callback's query.
+    params: BTreeMap<String, String>,
+}
+
+/// Encodes everything but unreserved characters, for a value in a URL.
+fn percent_encode(text: &str) -> String {
+    text.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+/// The query of a request for the callback (`GET /auth/callback?… HTTP/1.1`); `None` for any other request.
+fn callback_query(head: &str) -> Option<BTreeMap<String, String>> {
+    let mut parts = head.lines().next()?.split(' ');
+    let (method, target) = (parts.next()?, parts.next()?);
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    if method != "GET" || path != CALLBACK_PATH {
+        return None;
+    }
+    let pairs = query.split('&').filter(|p| !p.is_empty()).map(|p| p.split_once('=').unwrap_or((p, "")));
+    Some(pairs.map(|(k, v)| (percent_decode(k, true), percent_decode(v, true))).collect())
+}
+
+/// Reads a request's head from the browser and answers it: the closing page for the callback, else 404.
+fn answer_browser(mut stream: std::net::TcpStream) -> Option<BTreeMap<String, String>> {
+    use std::io::Write;
+    stream.set_nonblocking(false).ok()?;
+    stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
+    let (mut head, mut buffer) = (Vec::new(), [0u8; 4096]);
+    while !head.windows(4).any(|w| w == b"\r\n\r\n") && head.len() < 16 * 1024 {
+        match stream.read(&mut buffer) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => head.extend_from_slice(&buffer[..n]),
+        }
+    }
+    let query = callback_query(&String::from_utf8_lossy(&head));
+    let (status, page) = if query.is_some() { ("200 OK", CALLBACK_PAGE) } else { ("404 Not Found", "") };
+    let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len());
+    query
+}
+
+/// `auth.signIn` (`auth`, plus `links:<host>` for the URL's host): listens on a free port of 127.0.0.1, puts the
+/// callback's address where the URL says `{redirect_uri}` (URL-encoded), opens the URL in the system's browser and
+/// waits for the browser to come back (at most 5 minutes). Checking what comes back is the addon's job.
+#[tauri::command]
+pub async fn addon_auth_sign_in(app: AppHandle, addon: String, url: String) -> Result<SignedIn, StorageError> {
+    blocking(move || {
+        require(self::addon(&app, &addon)?, "auth")?;
+        if !url.contains("{redirect_uri}") {
+            return Err(StorageError::Invalid("auth.signIn needs {redirect_uri} in the address.".into()));
+        }
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+        listener.set_nonblocking(true)?;
+        let redirect_uri = format!("http://127.0.0.1:{}{CALLBACK_PATH}", listener.local_addr()?.port());
+        let url = url.replace("{redirect_uri}", &percent_encode(&redirect_uri));
+        let host = link_host(&url).ok_or_else(|| StorageError::Invalid(format!("\"{}\" isn't a plain https:// address.", shown_url(&url))))?;
+        require(self::addon(&app, &addon)?, &format!("links:{host}"))?;
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let mine = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        sign_ins().insert(addon.clone(), mine);
+        let result = (|| {
+            open_in_browser(&url)?;
+            let until = std::time::Instant::now() + SIGN_IN_WAIT;
+            loop {
+                if sign_ins().get(&addon) != Some(&mine) {
+                    return Err(StorageError::Invalid("Sign-in was cancelled.".into()));
+                }
+                if std::time::Instant::now() > until {
+                    return Err(StorageError::Invalid("Sign-in took too long. Try again.".into()));
+                }
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        if let Some(params) = answer_browser(stream) {
+                            return Ok(SignedIn { redirect_uri: redirect_uri.clone(), params });
+                        }
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(100)),
+                    Err(e) => return Err(e.into()),
+                }
+            }
+        })();
+        let mut waiting = sign_ins();
+        if waiting.get(&addon) == Some(&mine) {
+            waiting.remove(&addon);
+        }
+        result
+    })
+    .await
+}
+
+/// `auth.cancel` (`auth`): stops the addon's waiting `auth.signIn`, if any.
+#[tauri::command]
+pub async fn addon_auth_cancel(app: AppHandle, addon: String) -> Result<(), StorageError> {
+    blocking(move || {
+        require(self::addon(&app, &addon)?, "auth")?;
+        sign_ins().remove(&addon);
+        Ok(())
+    })
+    .await
+}
+
+// --- Requests between addons -----------------------------------------------------------------------------------------
+
+/// An addon may ask itself, and another addon with `addons:<id>`.
+fn require_request(from: &Addon, target: &str) -> Result<(), StorageError> {
+    if from.manifest.id == target { Ok(()) } else { require(from, &format!("addons:{target}")) }
+}
+
+/// `addons.request`: whether `addon` may send a request to `target`, and whether that one can answer it (it's loaded
+/// and has a background page). The window then hands the message over.
+#[tauri::command]
+pub async fn addon_check_request(app: AppHandle, addon: String, target: String) -> Result<(), StorageError> {
+    blocking(move || {
+        require_request(self::addon(&app, &addon)?, &target)?;
+        let to = self::addon(&app, &target).map_err(|_| StorageError::NotFound(format!("\"{target}\" is not installed.")))?;
+        if to.manifest.background.is_none() {
+            return Err(StorageError::Invalid(format!("{} has no background page.", to.manifest.name)));
+        }
+        Ok(())
+    })
+    .await
+}
+
 /// The addon pages' own policy: scripts, styles and images from the addon scheme only; no network (`net.fetch` is the
 /// way out), no frames, no forms.
 const ADDON_CSP: &str = "default-src 'none'; \
@@ -1986,6 +2191,51 @@ mod tests {
         let many: Vec<_> = (0..=MAX_HEADERS).map(|i| (format!("X-{i}"), "v".to_string())).collect();
         assert!(check_headers(&many).is_err());
         assert_eq!(shown_url("https://api.x.com/auth?key=secret#a"), "https://api.x.com/auth");
+    }
+
+    #[test]
+    fn fetch_sends_a_body_only_with_post_and_within_the_limit() {
+        assert!(!fetch_is_post(None, 0).unwrap() && fetch_is_post(Some("POST"), 0).unwrap() && fetch_is_post(Some("POST"), MAX_SEND).unwrap());
+        assert!(fetch_is_post(Some("GET"), 1).is_err() && fetch_is_post(Some("POST"), MAX_SEND + 1).is_err() && fetch_is_post(Some("PUT"), 0).is_err());
+    }
+
+    #[test]
+    fn the_callback_hands_over_its_decoded_query_and_nothing_else() {
+        let query = callback_query("GET /auth/callback?code=a%2Fb+c&state=x&empty HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").unwrap();
+        assert_eq!((query["code"].as_str(), query["state"].as_str(), query["empty"].as_str()), ("a/b c", "x", ""));
+        assert!(callback_query("GET /auth/callback HTTP/1.1\r\n").unwrap().is_empty());
+        for other in ["GET /favicon.ico HTTP/1.1", "POST /auth/callback?code=a HTTP/1.1", "GET /auth/callbackx?code=a HTTP/1.1", ""] {
+            assert_eq!(callback_query(other), None, "{other}");
+        }
+        assert_eq!(percent_encode("http://127.0.0.1:5/a b"), "http%3A%2F%2F127.0.0.1%3A5%2Fa%20b");
+        assert_eq!(percent_decode("%7B%22a%22%3A1%7D%zz%4", false), "{\"a\":1}%zz%4");
+        assert_eq!(percent_decode("a+b", false), "a+b");
+    }
+
+    #[test]
+    fn the_browser_gets_the_closing_page_only_for_the_callback() {
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        for (request, query) in [("GET /favicon.ico HTTP/1.1\r\n\r\n", None), ("GET /auth/callback?code=x HTTP/1.1\r\nHost: a\r\n\r\n", Some("x"))] {
+            let mut browser = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+            browser.write_all(request.as_bytes()).unwrap();
+            let got = answer_browser(listener.accept().unwrap().0);
+            assert_eq!(got.as_ref().map(|q| q["code"].as_str()), query);
+            let mut reply = String::new();
+            browser.read_to_string(&mut reply).unwrap();
+            assert!(reply.starts_with(if query.is_some() { "HTTP/1.1 200" } else { "HTTP/1.1 404" }) && reply.contains("close this tab") == query.is_some(), "{reply}");
+        }
+    }
+
+    #[test]
+    fn an_addon_asks_itself_or_an_addon_it_names() {
+        let mut m: Manifest = serde_json::from_value(serde_json::json!({ "api": 1, "id": "asker", "name": "Asker", "version": "1", "license": "MIT", "permissions": ["addons:helper"] })).unwrap();
+        let asker = Addon { manifest: m.clone(), folder: PathBuf::new() };
+        assert!(require_request(&asker, "asker").is_ok() && require_request(&asker, "helper").is_ok());
+        assert!(require_request(&asker, "other").is_err());
+        m.permissions.clear();
+        assert!(require_request(&Addon { manifest: m, folder: PathBuf::new() }, "helper").is_err());
     }
 
     #[test]

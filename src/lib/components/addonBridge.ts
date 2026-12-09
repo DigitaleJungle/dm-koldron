@@ -2,6 +2,7 @@
 // are checked in Rust, so nothing here decides what an addon may do.
 import type { Character } from "$lib/api/characters";
 import { forgetPictures } from "$lib/stores/monsterPictures";
+import { respond, sendRequest } from "$lib/stores/addonRequests";
 import {
   addonAddFolder,
   addonCampaigns,
@@ -33,6 +34,9 @@ import {
   addonCheckPackProgress,
   addonInstallPack,
   addonOpenExternal,
+  addonAuthSignIn,
+  addonAuthCancel,
+  addonCheckRequest,
   addonPacks,
   addonPickFile,
   addonPickFolder,
@@ -103,6 +107,21 @@ const MAX_PROGRESS_TEXT = 100;
 const latestProgress = new Map<string, number>();
 /** The longest state `ui.navigate` keeps in the address. */
 const MAX_STATE = 2000;
+/** The largest body `net.fetch` sends (as Rust's MAX_SEND), and the largest request or answer between addons. */
+const MAX_SEND = 50 * 1024 * 1024;
+
+/** About how large a message is: its JSON, plus the bytes of any binary data in it. */
+export function messageSize(value: unknown): number {
+  let binary = 0;
+  const text = JSON.stringify(value ?? null, (_key, v) => {
+    if (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) {
+      binary += v.byteLength;
+      return null;
+    }
+    return v;
+  });
+  return binary + (text?.length ?? 0);
+}
 
 export async function answer(addon: string, call: string, args: unknown[], host: FrameHost): Promise<unknown> {
   switch (call) {
@@ -153,10 +172,19 @@ export async function answer(addon: string, call: string, args: unknown[], host:
     case "net.fetch": {
       const options = args[1] ?? {};
       if (typeof options !== "object") throw new Error("net.fetch's options are an object.");
-      const { method, headers = {} } = options as { method?: unknown; headers?: unknown };
+      const { method, headers = {}, body, errors } = options as { method?: unknown; headers?: unknown; body?: unknown; errors?: unknown };
       if (typeof headers !== "object" || headers === null || Array.isArray(headers)) throw new Error("net.fetch's headers are an object of names and values.");
+      if (errors !== undefined && errors !== "return") throw new Error('net.fetch\'s errors option is "return".');
+      let bytes = new Uint8Array(0);
+      if (typeof body === "string") bytes = new TextEncoder().encode(body);
+      else if (body instanceof ArrayBuffer) bytes = new Uint8Array(body);
+      else if (body !== undefined) throw new Error("net.fetch's body is a string or an ArrayBuffer.");
+      if (bytes.byteLength > MAX_SEND) throw new Error("net.fetch sends a body of at most 50 MB.");
       const pairs = Object.entries(headers).map(([name, value]): [string, string] => [name, String(value)]);
-      return addonFetch(addon, String(args[0]), method === undefined ? undefined : String(method), pairs);
+      const keepErrors = errors === "return";
+      const fetched = await addonFetch(addon, { url: String(args[0]), method: method === undefined ? undefined : String(method), headers: pairs, keepErrors }, bytes);
+      if (!keepErrors) return fetched;
+      return { status: new DataView(fetched).getUint16(0), body: fetched.slice(2) };
     }
     case "files.pickFile": {
       const bytes = await addonPickFile(addon, Array.isArray(args[0]) ? args[0].map(String) : []);
@@ -342,6 +370,29 @@ export async function answer(addon: string, call: string, args: unknown[], host:
       if (typeof args[0] !== "string") throw new Error("ui.openExternal needs an https:// address.");
       await addonOpenExternal(addon, args[0]);
       return null;
+    case "auth.signIn":
+      if (host.hidden) throw new Error("auth.signIn works only from a page on screen.");
+      if (typeof args[0] !== "string") throw new Error("auth.signIn needs an https:// address.");
+      return addonAuthSignIn(addon, args[0]);
+    case "auth.cancel":
+      await addonAuthCancel(addon);
+      return null;
+    case "addons.request": {
+      const [target, message = null] = args;
+      if (typeof target !== "string") throw new Error("addons.request needs an addon id.");
+      if (messageSize(message) > MAX_SEND) throw new Error("addons.request sends at most 50 MB.");
+      await addonCheckRequest(addon, target);
+      return sendRequest(addon, target, message);
+    }
+    case "addons.respond": {
+      const [request, result = null, error = null] = args;
+      if (!host.hidden) throw new Error("addons.respond works only from the background page.");
+      if (!Number.isSafeInteger(request)) throw new Error("addons.respond needs the request's id.");
+      if (error !== null && typeof error !== "string") throw new Error("addons.respond's error is a string or null.");
+      if (messageSize(result) > MAX_SEND) throw new Error("addons.respond answers with at most 50 MB.");
+      respond(addon, request as number, result, error === null ? null : error.slice(0, MAX_NOTICE));
+      return null;
+    }
     case "ui.theme":
       return host.theme();
     case "ui.close":

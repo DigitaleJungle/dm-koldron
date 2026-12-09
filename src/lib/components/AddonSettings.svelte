@@ -56,7 +56,11 @@
     if (staged || pendingInstall) discardStagedAddon().catch(() => {});
   });
 
-  const permission = (p: string) => (p.startsWith("net:") ? t.net(p.slice(4)) : (t.permissions[p] ?? p));
+  const permission = (p: string) => {
+    const [kind, rest] = [p.slice(0, p.indexOf(":")), p.slice(p.indexOf(":") + 1)];
+    if (kind === "net" || kind === "links" || kind === "addons") return t[kind](rest);
+    return t.permissions[p] ?? p;
+  };
   const enabledOf = (a: AddonSummary) => pendingEnabled[a.id] ?? a.enabled;
 
   const restartNeeded = $derived(addons?.some(restartPending) ?? false);

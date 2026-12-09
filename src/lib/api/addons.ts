@@ -121,9 +121,13 @@ export function addonCheckPackProgress(addon: string, pack: string): Promise<voi
   return invoke("addon_check_pack_progress", { addon, pack });
 }
 
-/** `method`: GET (the default) or POST, without a body; `headers` as name/value pairs. */
-export function addonFetch(addon: string, url: string, method?: string, headers?: [string, string][]): Promise<ArrayBuffer> {
-  return invoke("addon_fetch", { addon, url, method, headers });
+export type FetchOptions = { url: string; method?: string; headers: [string, string][]; keepErrors: boolean };
+
+/** `method`: GET (the default) or POST; only a POST has a `body`. With `keepErrors`, an error status is an answer too:
+ * the status comes first, as two big-endian bytes. */
+export function addonFetch(addon: string, options: FetchOptions, body: Uint8Array): Promise<ArrayBuffer> {
+  // URL-encoded: a header value is plain ASCII.
+  return invoke("addon_fetch", body, { headers: { addon, options: encodeURIComponent(JSON.stringify(options)) } });
 }
 
 /** Empty when the user cancelled. */
@@ -293,4 +297,20 @@ export function addonHomebrewDraft(addon: string, kind: string, draft: Record<st
 
 export function addonOpenExternal(addon: string, url: string): Promise<void> {
   return invoke("addon_open_external", { addon, url });
+}
+
+/** Mirrors `SignedIn`: where the browser came back to, and the callback's query. */
+export type SignedIn = { redirectUri: string; params: Record<string, string> };
+
+export function addonAuthSignIn(addon: string, url: string): Promise<SignedIn> {
+  return invoke("addon_auth_sign_in", { addon, url });
+}
+
+export function addonAuthCancel(addon: string): Promise<void> {
+  return invoke("addon_auth_cancel", { addon });
+}
+
+/** `addons.request`, checked in Rust: the addon may ask `target`, and `target` has a background page to answer. */
+export function addonCheckRequest(addon: string, target: string): Promise<void> {
+  return invoke("addon_check_request", { addon, target });
 }

@@ -13,7 +13,7 @@ pub const API: u32 = 1;
 pub const MANIFEST: &str = "addon.json";
 /// The Settings sections an addon may add a panel to.
 const SETTINGS_SECTIONS: [&str; 3] = ["rules", "library", "integrations"];
-const PERMISSIONS: [&str; 11] = ["packs:read", "packs:write", "characters:write", "folders:read", "folders:write", "files:read", "secrets", "search", "campaigns:read", "homebrew", "world:write"];
+const PERMISSIONS: [&str; 12] = ["packs:read", "packs:write", "characters:write", "folders:read", "folders:write", "files:read", "secrets", "search", "campaigns:read", "homebrew", "world:write", "auth"];
 /// The longest label an addon's Add character item, Library tab, Home widget or campaign screen may have.
 const MAX_LABEL: usize = 40;
 /// The largest SVG file a campaign screen's `icon` may be.
@@ -208,7 +208,9 @@ fn check(m: &Manifest, folder: &Path, folder_name: &str) -> Vec<String> {
         }
     }
     for p in &m.permissions {
-        let known = PERMISSIONS.contains(&p.as_str()) || [p.strip_prefix("net:"), p.strip_prefix("links:")].into_iter().flatten().any(valid_host);
+        let known = PERMISSIONS.contains(&p.as_str())
+            || [p.strip_prefix("net:"), p.strip_prefix("links:")].into_iter().flatten().any(valid_host)
+            || p.strip_prefix("addons:").is_some_and(|id| crate::storage::check_id(id, "addon").is_ok());
         if !known {
             errors.push(format!("Unknown permission \"{p}\"."));
         }
@@ -332,7 +334,7 @@ mod tests {
     fn manifest(id: &str) -> serde_json::Value {
         serde_json::json!({
             "api": API, "id": id, "name": "Importer", "version": "1.0.0", "license": "MIT",
-            "permissions": ["packs:read", "packs:write", "characters:write", "folders:read", "folders:write", "files:read", "secrets", "campaigns:read", "homebrew", "world:write", "net:api.github.com", "links:github.com"],
+            "permissions": ["packs:read", "packs:write", "characters:write", "folders:read", "folders:write", "files:read", "secrets", "campaigns:read", "homebrew", "world:write", "auth", "addons:other-addon", "net:api.github.com", "links:github.com"],
             "settings": [{ "section": "rules", "entry": "ui/settings.html" }, { "section": "integrations", "entry": "ui/settings.html", "label": "Service" }],
             "characters": { "label": "Sync", "entry": "ui/settings.html", "owns": ["currentHp"] },
             "background": "ui/settings.html",
@@ -352,7 +354,7 @@ mod tests {
         fs::create_dir_all(dir.join("notes")).unwrap();
         let mut bad = manifest("other");
         bad["api"] = (API + 1).into();
-        bad["permissions"] = serde_json::json!(["files:write", "net:", "net:Evil.com/x", "links:"]);
+        bad["permissions"] = serde_json::json!(["files:write", "net:", "net:Evil.com/x", "links:", "addons:", "addons:Bad_Id"]);
         bad["settings"] = serde_json::json!([{ "section": "ui", "entry": "../x.html" }, { "section": "library", "entry": "ui/settings.html", "label": "" }, { "section": "library", "entry": "ui/settings.html" }]);
         bad["characters"] = serde_json::json!({ "label": " ", "entry": "ui/missing.html", "owns": ["currentHp", "picture"] });
         bad["background"] = "bg.js".into();
@@ -367,15 +369,16 @@ mod tests {
         assert_eq!(addons.len(), 1);
         assert!(addons[0].allows("net:api.github.com") && !addons[0].allows("net:example.com") && addons[0].allows("files:read"));
         assert!(addons[0].allows("links:github.com") && addons[0].manifest.home.is_some());
+        assert!(addons[0].allows("auth") && addons[0].allows("addons:other-addon"));
         assert!(addons[0].manifest.campaign.as_ref().is_some_and(|c| c.sidebar && c.icon == "map-2" && c.visible));
         assert!(addons[0].manifest.library.as_ref().unwrap().sidebar);
         assert_eq!(addons[0].manifest.world.as_ref().map(|w| w.icon.as_str()), Some("world"));
         assert_eq!(addons[0].manifest.settings[1].label.as_deref(), Some("Service"));
         assert_eq!((invalid[0].folder.as_str(), invalid[0].name.as_deref()), ("broken", Some("Importer")));
-        // api, id, 4 permissions, section, entry, a panel label, a second library panel, label, characters page, an unknown owned
+        // api, id, 6 permissions, section, entry, a panel label, a second library panel, label, characters page, an unknown owned
         // field, background page, start page, preview page, library label and page, home label and page, campaign page
         // and icon, world label, page and icon
-        assert_eq!(invalid[0].errors.len(), 25, "{:?}", invalid[0].errors);
+        assert_eq!(invalid[0].errors.len(), 27, "{:?}", invalid[0].errors);
     }
 
     #[test]

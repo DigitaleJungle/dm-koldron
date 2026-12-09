@@ -18,6 +18,11 @@ vi.mock("$lib/api/addons", () => ({
   addonSecretSet: vi.fn(async () => undefined),
   addonSetSearch: vi.fn(async () => undefined),
   addonOpenExternal: vi.fn(async () => undefined),
+  addonAuthSignIn: vi.fn(async () => ({ redirectUri: "http://127.0.0.1:5/auth/callback", params: { code: "c" } })),
+  addonAuthCancel: vi.fn(async () => undefined),
+  addonCheckRequest: vi.fn(async (_a: string, target: string) => {
+    if (target === "gone") throw new Error("\"gone\" is not installed.");
+  }),
   addonSetCampaignVisible: vi.fn(async () => undefined),
   addonPutImages: vi.fn(async () => undefined),
   addonCheckPackProgress: vi.fn(async (_a: string, pack: string) => {
@@ -28,7 +33,8 @@ vi.mock("$lib/api/addons", () => ({
   addonHomebrewPicture: vi.fn(async () => "homebrew-1.png"),
 }));
 
-import { addonFetch, addonHomebrewDraft, addonHomebrewPicture, addonPutImages, addonReadOpened, addonOpenExternal, addonSetCampaignVisible, addonPutFile, addonSecretSet, addonSetSearch, addonSetCharacterPicture, addonSetLibraryVisible, addonStorageSet } from "$lib/api/addons";
+import { registerBackground } from "$lib/stores/addonRequests";
+import { addonAuthSignIn, addonCheckRequest, addonFetch, addonHomebrewDraft, addonHomebrewPicture, addonPutImages, addonReadOpened, addonOpenExternal, addonSetCampaignVisible, addonPutFile, addonSecretSet, addonSetSearch, addonSetCharacterPicture, addonSetLibraryVisible, addonStorageSet } from "$lib/api/addons";
 import { answer, isCall } from "./addonBridge";
 
 const host = () => ({ hidden: false, campaignVisible: vi.fn(), setHeight: vi.fn(), packsChanged: vi.fn(), packProgress: vi.fn(), charactersChanged: vi.fn(), theme: () => "dark", close: vi.fn(), notify: vi.fn(), navigate: vi.fn(async () => {}), libraryVisible: vi.fn(), sidebarButton: vi.fn(), unsaved: vi.fn(), settingsDone: vi.fn(), openLibrary: vi.fn(async () => {}), openCampaignScreen: vi.fn(async () => {}), openHomebrewBeside: vi.fn(), homebrewBeside: vi.fn((): { book: string; kind: string } | null => null), fillHomebrew: vi.fn(), worldPicture: vi.fn(async () => {}) });
@@ -193,10 +199,12 @@ describe("addon bridge", () => {
   });
   it("passes net.fetch options as name/value pairs and keeps secrets text", async () => {
     const h = host();
-    await answer("a", "net.fetch", ["https://api.x.com/auth", { method: "POST", headers: { Authorization: "tok" } }], h);
-    expect(addonFetch).toHaveBeenLastCalledWith("a", "https://api.x.com/auth", "POST", [["Authorization", "tok"]]);
+    await answer("a", "net.fetch", ["https://api.x.com/auth", { method: "POST", headers: { Authorization: "tok" }, body: "a=é" }], h);
+    expect(addonFetch).toHaveBeenLastCalledWith("a", { url: "https://api.x.com/auth", method: "POST", headers: [["Authorization", "tok"]], keepErrors: false }, new TextEncoder().encode("a=é"));
     await answer("a", "net.fetch", ["https://api.x.com/list"], h);
-    expect(addonFetch).toHaveBeenLastCalledWith("a", "https://api.x.com/list", undefined, []);
+    expect(addonFetch).toHaveBeenLastCalledWith("a", { url: "https://api.x.com/list", method: undefined, headers: [], keepErrors: false }, new Uint8Array(0));
+    await expect(answer("a", "net.fetch", ["https://api.x.com", { body: 5 }], h)).rejects.toThrow("body");
+    await expect(answer("a", "net.fetch", ["https://api.x.com", { errors: "throw" }], h)).rejects.toThrow("errors");
     await expect(answer("a", "net.fetch", ["https://api.x.com", { headers: ["x"] }], h)).rejects.toThrow("headers");
     await answer("a", "secrets.set", ["key", "abc"], h);
     expect(addonSecretSet).toHaveBeenCalledWith("a", "key", "abc");
@@ -204,5 +212,44 @@ describe("addon bridge", () => {
     await answer("a", "search.setEntries", [[{ id: "1", name: "Tomb" }]], h);
     expect(addonSetSearch).toHaveBeenCalledWith("a", [{ id: "1", name: "Tomb" }]);
     await expect(answer("a", "search.setEntries", [{}], h)).rejects.toThrow("list");
+  });
+
+  it("hands error answers over with their status", async () => {
+    vi.mocked(addonFetch).mockResolvedValueOnce(new Uint8Array([1, 145, 104, 105]).buffer);
+    const result = (await answer("a", "net.fetch", ["https://api.x.com", { method: "POST", body: new Uint8Array([9]).buffer, errors: "return" }], host())) as { status: number; body: ArrayBuffer };
+    expect(result.status).toBe(401);
+    expect(new TextDecoder().decode(result.body)).toBe("hi");
+    expect(vi.mocked(addonFetch).mock.lastCall?.[1].keepErrors).toBe(true);
+  });
+
+  it("signs in only from a page on screen", async () => {
+    expect(await answer("a", "auth.signIn", ["https://auth.x.com/?r={redirect_uri}"], host())).toMatchObject({ params: { code: "c" } });
+    await expect(answer("a", "auth.signIn", ["https://auth.x.com/"], { ...host(), hidden: true })).rejects.toThrow("on screen");
+    expect(addonAuthSignIn).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands a request to the target's background page and its answer back", async () => {
+    const posted: { id: number; from: string; message: unknown }[] = [];
+    const asked = answer("asker", "addons.request", ["helper", { type: "status" }], host());
+    // Sent before the background page loaded: it waits for it.
+    await vi.waitFor(() => expect(addonCheckRequest).toHaveBeenCalledWith("asker", "helper"));
+    const close = registerBackground("helper", (event) => posted.push(event as (typeof posted)[0]));
+    expect(posted).toMatchObject([{ event: "request", from: "asker", message: { type: "status" } }]);
+    // Only the background page of the addon asked can answer.
+    await expect(answer("other", "addons.respond", [posted[0].id, "no"], { ...host(), hidden: true })).rejects.toThrow("No request");
+    await expect(answer("helper", "addons.respond", [posted[0].id, "no"], host())).rejects.toThrow("background");
+    await answer("helper", "addons.respond", [posted[0].id, { ready: true }], { ...host(), hidden: true });
+    expect(await asked).toEqual({ ready: true });
+
+    const failing = answer("asker", "addons.request", ["helper", null], host());
+    await vi.waitFor(() => expect(posted).toHaveLength(2));
+    await answer("helper", "addons.respond", [posted[1].id, null, "Not signed in"], { ...host(), hidden: true });
+    await expect(failing).rejects.toThrow("Not signed in");
+
+    const dropped = answer("asker", "addons.request", ["helper", null], host());
+    await vi.waitFor(() => expect(posted).toHaveLength(3));
+    close();
+    await expect(dropped).rejects.toThrow("closed");
+    await expect(answer("asker", "addons.request", ["gone", null], host())).rejects.toThrow("not installed");
   });
 });

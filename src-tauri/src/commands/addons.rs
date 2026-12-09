@@ -400,6 +400,43 @@ fn require_net(addon: &Addon, url: &str) -> Result<(), StorageError> {
     require(addon, &format!("net:{host}"))
 }
 
+/// Redirects an addon request follows, each one checked against the addon's `net:` hosts.
+const MAX_REDIRECTS: usize = 5;
+
+/// Sends an addon request, following redirects by hand so every address it reaches is a `net:<host>` the addon names
+/// (the agent must be built with `max_redirects(0)`). `send` gets the address and whether to keep the request's method
+/// (the first request, or after a 307/308); other redirects are followed with a GET.
+fn follow(addon: &Addon, url: &str, mut send: impl FnMut(&str, bool) -> Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<ureq::http::Response<ureq::Body>, StorageError> {
+    let (mut url, mut keep_method) = (url.to_string(), true);
+    for _ in 0..=MAX_REDIRECTS {
+        require_net(addon, &url)?;
+        let response = send(&url, keep_method).map_err(|e| StorageError::Io(format!("{}: {e}", shown_url(&url))))?;
+        let location = response.headers().get(header::LOCATION).and_then(|v| v.to_str().ok());
+        let (true, Some(location)) = (response.status().is_redirection(), location) else { return Ok(response) };
+        keep_method = keep_method && matches!(response.status().as_u16(), 307 | 308);
+        url = redirect_target(&url, location);
+    }
+    Err(StorageError::Io(format!("{}: too many redirects.", shown_url(&url))))
+}
+
+/// The address a redirect from `from` (an https address) leads to: its `Location`, resolved against `from`.
+fn redirect_target(from: &str, location: &str) -> String {
+    if location.split_once("://").is_some_and(|(scheme, _)| !scheme.is_empty() && scheme.bytes().all(|b| b.is_ascii_alphanumeric())) {
+        return location.to_string();
+    }
+    if let Some(rest) = location.strip_prefix("//") {
+        return format!("https://{rest}");
+    }
+    let origin = from.find("://").map_or(0, |i| i + 3);
+    let origin = from[origin..].find(['/', '?', '#']).map_or(from.len(), |i| origin + i);
+    if location.starts_with('/') {
+        return format!("{}{location}", &from[..origin]);
+    }
+    let path = from[origin..].find(['?', '#']).map_or(from.len(), |i| origin + i);
+    let dir = from[origin..path].rfind('/').map_or(origin, |i| origin + i);
+    format!("{}/{location}", &from[..dir])
+}
+
 /// Request headers an addon may send: plain names, values without line breaks. The connection's own headers are the
 /// app's.
 fn check_headers(headers: &[(String, String)]) -> Result<(), StorageError> {
@@ -422,20 +459,23 @@ fn check_headers(headers: &[(String, String)]) -> Result<(), StorageError> {
 #[tauri::command]
 pub async fn addon_fetch(app: AppHandle, addon: String, url: String, method: Option<String>, headers: Option<Vec<(String, String)>>) -> Result<ipc::Response, StorageError> {
     blocking(move || {
-        require_net(self::addon(&app, &addon)?, &url)?;
+        let found = self::addon(&app, &addon)?;
+        require_net(found, &url)?;
         let headers = headers.unwrap_or_default();
         check_headers(&headers)?;
-        static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-        // https_only: a redirect can't take the request to plain http.
-        let agent = AGENT.get_or_init(|| ureq::Agent::config_builder().https_only(true).timeout_global(Some(Duration::from_secs(120))).build().into());
-        let failed = |e: ureq::Error| StorageError::Io(format!("{}: {e}", shown_url(&url)));
-        let mut response = match method.as_deref().unwrap_or("GET") {
-            "GET" => headers.iter().fold(agent.get(&url), |r, (k, v)| r.header(k, v)).call(),
-            "POST" => headers.iter().fold(agent.post(&url), |r, (k, v)| r.header(k, v)).send_empty(),
+        let post = match method.as_deref().unwrap_or("GET") {
+            "GET" => false,
+            "POST" => true,
             other => return Err(StorageError::Invalid(format!("net.fetch can't send a {other} request."))),
-        }
-        .map_err(failed)?;
-        let body = response.body_mut().with_config().limit(MAX_BYTES).read_to_vec().map_err(failed)?;
+        };
+        static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+        // https_only: a redirect can't take the request to plain http. Redirects are followed by `follow`.
+        let agent = AGENT.get_or_init(|| ureq::Agent::config_builder().https_only(true).max_redirects(0).timeout_global(Some(Duration::from_secs(120))).build().into());
+        let mut response = follow(found, &url, |url, keep_method| match post && keep_method {
+            true => headers.iter().fold(agent.post(url), |r, (k, v)| r.header(k, v)).send_empty(),
+            false => headers.iter().fold(agent.get(url), |r, (k, v)| r.header(k, v)).call(),
+        })?;
+        let body = response.body_mut().with_config().limit(MAX_BYTES).read_to_vec().map_err(|e| StorageError::Io(format!("{}: {e}", shown_url(&url))))?;
         Ok(ipc::Response::new(body))
     })
     .await
@@ -1249,14 +1289,14 @@ pub async fn addon_download_file(app: AppHandle, addon: String, folder: String, 
         let agent = AGENT.get_or_init(|| {
             ureq::Agent::config_builder()
                 .https_only(true) // a redirect can't take the download to plain http
+                .max_redirects(0) // `follow` checks each redirect against the addon's hosts
                 .timeout_connect(Some(Duration::from_secs(20)))
                 .timeout_recv_response(Some(Duration::from_secs(60)))
                 .timeout_recv_body(Some(Duration::from_secs(30 * 60)))
                 .build()
                 .into()
         });
-        let response = agent.get(&url).call().map_err(|e| StorageError::Io(format!("{}: {e}", shown_url(&url))))?;
-        save_download(response, &target)
+        save_download(follow(found, &url, |url, _| agent.get(url).call())?, &target)
     })
     .await
 }
@@ -1921,6 +1961,19 @@ mod tests {
         // Each within its limits, but too much together.
         let long = SearchEntry { text: "x".repeat(20_000), ..ok };
         assert!(check_search_entries(&vec![long; MAX_SEARCH_BYTES / 20_000 + 1]).is_err());
+    }
+
+    #[test]
+    fn redirects_resolve_against_the_address_they_came_from() {
+        let from = "https://a.example/books/one?key=1";
+        assert_eq!(redirect_target(from, "https://b.example/x"), "https://b.example/x");
+        assert_eq!(redirect_target(from, "http://b.example/x"), "http://b.example/x"); // refused later by require_net
+        assert_eq!(redirect_target(from, "//b.example/x"), "https://b.example/x");
+        assert_eq!(redirect_target(from, "/x?y=1"), "https://a.example/x?y=1");
+        assert_eq!(redirect_target(from, "two"), "https://a.example/books/two");
+        assert_eq!(redirect_target("https://a.example", "two"), "https://a.example/two");
+        assert_eq!(redirect_target("https://a.example?q=a/b", "two"), "https://a.example/two");
+        assert_eq!(redirect_target(from, "two?u=https://c.example"), "https://a.example/books/two?u=https://c.example");
     }
 
     #[test]

@@ -92,7 +92,7 @@ fn updated(current: NewPack, zip: &[u8], version: &str) -> Result<NewPack, Stora
 
 fn get(url: &str, limit: u64) -> Result<Vec<u8>, StorageError> {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-    let agent = AGENT.get_or_init(|| ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(300))).build().into());
+    let agent = AGENT.get_or_init(|| ureq::Agent::config_builder().https_only(true).timeout_global(Some(Duration::from_secs(300))).build().into());
     let failed = |e: ureq::Error| StorageError::Io(e.to_string());
     let mut response = agent.get(url).header("Accept", "application/vnd.github+json").call().map_err(failed)?;
     response.body_mut().with_config().limit(limit).read_to_vec().map_err(failed)

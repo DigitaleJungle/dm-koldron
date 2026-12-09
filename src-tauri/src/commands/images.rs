@@ -155,7 +155,7 @@ pub fn delete(dir: &Path) -> Result<(), StorageError> {
 fn download(url: &str) -> Option<Vec<u8>> {
     // One client for all downloads, so connections to the server are reused.
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-    let agent = AGENT.get_or_init(|| ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(30))).build().into());
+    let agent = AGENT.get_or_init(|| ureq::Agent::config_builder().https_only(true).timeout_global(Some(Duration::from_secs(30))).build().into());
     // Offline, a timeout or a missing image all mean: no image this time.
     let mut response = agent.get(url).call().ok()?;
     response.body_mut().with_config().limit(MAX_DOWNLOAD).read_to_vec().ok()

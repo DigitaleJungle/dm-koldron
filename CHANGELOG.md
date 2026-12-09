@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.17] - 2026-12-09
+
+### Fixed
+
+- Addon network requests and downloads now check every redirect against the hosts the addon lists, so a redirect can't send an addon's headers or downloads to a host it was never allowed.
+- Pack image downloads and the SRD update can no longer be redirected to plain http://.
+
 ## [0.10.16] - 2026-12-02
 
 ### Fixed

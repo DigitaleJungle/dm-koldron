@@ -1710,11 +1710,18 @@ const ADDON_CSP: &str = "default-src 'none'; \
     worker-src koldron-addon: http://koldron-addon.localhost blob:; \
     frame-src 'none'; form-action 'none'; base-uri 'none'";
 
-/// Answers `koldron-addon://localhost/<addon id>/<file>` with that file from the addon's folder.
+/// The app's tokens and element styles, for addon pages to share the app's look (`/_koldron/koldron.css`).
+const KOLDRON_CSS: &str = concat!(include_str!("../../../src/lib/styles/tokens.css"), "\n", include_str!("../../../src/lib/styles/addon.css"));
+
+/// Answers `koldron-addon://localhost/<addon id>/<file>` with that file from the addon's folder, and
+/// `/_koldron/koldron.css` with the app's stylesheet for addons (`_` is in no addon id).
 pub fn serve(app: &AppHandle, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     let answer = || -> Result<(Vec<u8>, &'static str), StatusCode> {
         if request.method() != "GET" {
             return Err(StatusCode::METHOD_NOT_ALLOWED);
+        }
+        if request.uri().path() == "/_koldron/koldron.css" {
+            return Ok((KOLDRON_CSS.as_bytes().to_vec(), content_type("koldron.css")));
         }
         let (id, file) = request.uri().path().trim_start_matches('/').split_once('/').ok_or(StatusCode::NOT_FOUND)?;
         let found = addon(app, id).map_err(|_| StatusCode::NOT_FOUND)?;

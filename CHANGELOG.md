@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.2.0] - 2026-12-10
+
+### Added
+
+- Addon pages can link the app's own stylesheet (/_koldron/koldron.css): the app's colours and sizes, and its look for plain sections, fields, dropdowns, switches, checkboxes, buttons, tabs and lists, so addon settings look like the app's own.
+
 ## [1.1.0] - 2026-12-10
 
 ### Added

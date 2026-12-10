@@ -1,0 +1,512 @@
+/* Koldron's look for addon pages, served after tokens.css at /_koldron/koldron.css (see addons/addons.md, Styling).
+   Plain HTML gets the app's styles: an addon's settings fields need no classes beyond the few named below.
+   The page sets <html data-theme> and data-motion itself (from ?theme= and ?motion=).
+   All in a layer: any rule of the addon's own wins over these, whatever its specificity. */
+
+@layer koldron {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html,
+  body {
+    margin: 0;
+  }
+
+  /* No background: the frame shows the app's surface behind it. */
+  body {
+    color: var(--color-text);
+    font: var(--text-body-sm);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--color-text-muted) 55%, transparent) transparent;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  p {
+    margin: 0;
+  }
+
+  a {
+    color: var(--color-link);
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+
+  :focus-visible {
+    outline: var(--focus-ring) solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  :where(a, button, input, select, textarea, label, [role="tab"]) {
+    transition-property: color, background-color, border-color, opacity;
+    transition-duration: var(--duration-hover);
+    transition-timing-function: var(--ease-hover);
+  }
+
+  [data-motion="reduce"] *,
+  [data-motion="reduce"] *::before {
+    transition: none !important;
+  }
+
+  /* An inline Tabler icon: <svg class="i" viewBox="0 0 24 24"><path d="…" /></svg>. */
+  svg.i {
+    flex: none;
+    width: var(--icon-size);
+    height: var(--icon-size);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .btn-small svg.i {
+    width: 16px;
+    height: 16px;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* A Settings panel: <div class="settings">, its sections and fields one under another. */
+  .settings {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+    padding: 2px; /* room for focus rings at the frame's edge */
+  }
+
+  /* ---- Sections: a page is sections one under another; each a heading, then its fields. -------------------------- */
+
+  body > section,
+  body > form,
+  .settings > form,
+  [role="tabpanel"] {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+  }
+
+  section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  section > h2,
+  section > h3,
+  section > h4 {
+    font-size: var(--text-md);
+    font-weight: var(--weight-semibold);
+  }
+
+  /* A group of related fields, with a small uppercase name. */
+  fieldset {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: none;
+  }
+
+  legend {
+    margin-bottom: var(--space-2);
+    padding: 0;
+    color: var(--color-text-muted);
+    font: var(--text-label);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+  }
+
+  /* ---- Fields: <div class="field"><label for=…>Name</label><input id=…><p class="hint">…</p></div> ----------------- */
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+  }
+
+  .field > label {
+    font-weight: var(--weight-medium);
+  }
+
+  .field > input:not([type="checkbox"], [type="radio"]) {
+    width: min(100%, var(--select-width));
+  }
+
+  .field > textarea {
+    width: 100%;
+  }
+
+  .hint,
+  .muted {
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .error {
+    color: var(--color-danger);
+    font-size: var(--text-sm);
+  }
+
+  /* Controls side by side (Add, Remove; a field and its button). */
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  /* ---- Text entry ---------------------------------------------------------------------------------------------- */
+
+  input:is([type="text"], [type="password"], [type="search"], [type="email"], [type="url"], [type="number"], [type="date"], :not([type])),
+  textarea {
+    min-height: var(--control-height);
+    padding: 0 var(--space-3);
+    border: var(--border-width) solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+  }
+
+  textarea {
+    padding: var(--space-2) var(--space-3);
+    line-height: var(--leading-normal);
+    resize: vertical;
+  }
+
+  ::placeholder {
+    color: var(--color-text-muted);
+  }
+
+  input:disabled,
+  textarea:disabled {
+    border-color: var(--color-border);
+    background: var(--color-surface-sunken);
+    color: var(--color-text-muted);
+    cursor: not-allowed;
+  }
+
+  input[aria-invalid="true"],
+  textarea[aria-invalid="true"],
+  select[aria-invalid="true"] {
+    border-color: var(--color-danger);
+  }
+
+  /* ---- Dropdowns: like the app's (a button with an up-down chevron). ------------------------------------------- */
+
+  select {
+    appearance: none;
+    appearance: base-select;
+    align-items: center;
+    width: var(--select-width);
+    max-width: 100%;
+    min-height: var(--control-height);
+    padding: 0 calc(var(--space-3) + var(--icon-size) + var(--space-2)) 0 var(--space-4);
+    border: var(--border-width) solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-surface) var(--select-chevron) no-repeat right var(--space-3) center / var(--icon-size);
+    font: var(--text-body-sm);
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+
+  select:hover:not(:disabled) {
+    background-color: var(--color-surface-sunken);
+  }
+
+  select:disabled {
+    border-color: var(--color-border);
+    background-color: var(--color-surface-sunken);
+    color: var(--color-text-muted);
+    cursor: not-allowed;
+  }
+
+  ::picker(select) {
+    appearance: base-select;
+    margin-block: var(--space-1);
+    padding: var(--space-1);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-drawer);
+  }
+
+  select::picker-icon {
+    display: none;
+  }
+
+  select option {
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  select option:hover,
+  select option:focus-visible {
+    background: var(--color-surface-sunken);
+  }
+
+  select option::checkmark {
+    order: 1;
+    margin-left: auto;
+    color: var(--color-success);
+  }
+
+  /* ---- Switches, checkboxes, radios: put the box in its label, <label><input type="checkbox" role="switch"> Name</label>. */
+
+  label:has(> input:is([type="checkbox"], [type="radio"])) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-3);
+    cursor: pointer;
+  }
+
+  input:is([type="checkbox"], [type="radio"]) {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--color-accent);
+    cursor: pointer;
+  }
+
+  /* A switch: the track twice as wide as the knob, which slides right when on (the app's Switch). */
+  input[type="checkbox"][role="switch"] {
+    --knob: calc(var(--control-height-sm) - 2 * var(--space-1));
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    width: calc(2 * var(--knob) + 2 * var(--space-1));
+    height: var(--control-height-sm);
+    padding: 0 var(--space-1);
+    border-radius: var(--radius-pill);
+    background: var(--color-border-strong);
+    transition: background-color var(--duration-drawer) ease;
+  }
+
+  input[type="checkbox"][role="switch"]::before {
+    content: "";
+    width: var(--knob);
+    height: var(--knob);
+    border-radius: var(--radius-pill);
+    background: var(--color-surface);
+    transition: transform var(--duration-drawer) ease;
+  }
+
+  input[type="checkbox"][role="switch"]:checked {
+    background: var(--color-accent);
+  }
+
+  input[type="checkbox"][role="switch"]:checked::before {
+    transform: translateX(var(--knob));
+  }
+
+  input:is([type="checkbox"], [type="radio"]):disabled,
+  label:has(> input:disabled) {
+    color: var(--color-text-muted);
+    cursor: not-allowed;
+  }
+
+  input[type="checkbox"][role="switch"]:disabled {
+    opacity: 0.5;
+  }
+
+  /* ---- Buttons: <button class="btn">, one .btn-primary per page, .btn-danger to remove or delete. -------------- */
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-height: var(--control-height);
+    padding: 0 var(--space-4);
+    border: var(--border-width) solid var(--color-border-strong);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    font: var(--text-label);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .btn:hover:not(:disabled) {
+    background: var(--color-surface-sunken);
+  }
+
+  .btn-primary {
+    border-color: var(--color-accent);
+    background: var(--color-accent);
+    color: var(--color-accent-text);
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    border-color: var(--color-accent-hover);
+    background: var(--color-accent-hover);
+  }
+
+  .btn-danger {
+    border-color: var(--color-danger);
+    color: var(--color-danger);
+  }
+
+  .btn-danger:hover:not(:disabled) {
+    background: var(--color-danger-soft);
+  }
+
+  .btn-small {
+    min-height: var(--control-height-sm);
+    padding: 0 var(--space-2);
+  }
+
+  .btn-icon {
+    flex: none;
+    width: var(--control-height);
+    padding: 0;
+  }
+
+  .btn-small.btn-icon {
+    width: var(--control-height-sm);
+  }
+
+  .btn:disabled {
+    border-color: var(--color-border);
+    background: var(--color-surface-sunken);
+    color: var(--color-text-muted);
+    cursor: not-allowed;
+  }
+
+  .btn[aria-pressed="true"] {
+    border-color: var(--color-accent);
+    background: var(--color-accent-soft);
+  }
+
+  /* ---- Tabs: <div role="tablist"><button role="tab" aria-selected="true">…; the page switches them (arrow keys too). */
+
+  [role="tablist"] {
+    display: flex;
+    flex-wrap: wrap;
+    width: fit-content;
+    gap: var(--space-1);
+    padding: var(--space-1);
+    border-radius: var(--radius-md);
+    background: var(--color-surface-sunken);
+  }
+
+  [role="tab"] {
+    padding: var(--space-1) var(--space-4);
+    border: none;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--color-text-muted);
+    font-weight: var(--weight-medium);
+    cursor: pointer;
+  }
+
+  [role="tab"]:hover:not([aria-selected="true"]) {
+    color: var(--color-text);
+  }
+
+  [role="tab"][aria-selected="true"] {
+    background: var(--color-accent);
+    color: var(--color-accent-text);
+  }
+
+  /* ---- Segmented choice: <div class="segmented" role="radiogroup"><button role="radio" aria-checked="true">… --- */
+
+  .segmented {
+    display: inline-flex;
+    width: fit-content;
+    border: var(--border-width) solid var(--color-border-strong);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+
+  .segmented > button {
+    flex: 1 1 0;
+    min-height: var(--control-height-sm);
+    padding: 0 var(--space-3);
+    border: none;
+    background: transparent;
+    font: var(--text-label);
+    letter-spacing: var(--tracking-label);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .segmented > button + button {
+    border-left: var(--border-width) solid var(--color-border);
+  }
+
+  .segmented > button:hover:not([aria-checked="true"]) {
+    background: var(--color-surface-sunken);
+  }
+
+  .segmented > button[aria-checked="true"] {
+    background: var(--color-accent);
+    color: var(--color-accent-text);
+  }
+
+  .segmented > button:focus-visible {
+    outline-offset: calc(-2 * var(--focus-ring));
+  }
+
+  /* ---- A list of things (folders, accounts): one per line, with their buttons on the right. -------------------- */
+
+  ul.list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+  }
+
+  ul.list > li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--control-height-lg);
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  }
+
+  ul.list > li > :first-child {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  ul.list > li + li {
+    border-top: var(--border-width) solid var(--color-border);
+  }
+}

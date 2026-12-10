@@ -102,6 +102,18 @@ Forms work as usual: listen for `submit` and call `preventDefault()`. A form can
 
 Run heavy work (unzipping, converting) in a Web Worker so the app's window stays responsive. Start it as a classic worker from a `blob:` URL (fetch the script and wrap it in a `Blob`): a worker from the addon's own URL, or a module worker (`{ type: "module" }`), is refused in the sandboxed frame.
 
+### Styling
+
+The app serves its own look at `/_koldron/koldron.css` (`<link rel="stylesheet" href="/_koldron/koldron.css" />`, before the page's own styles): its colour and size tokens (`var(--color-accent)`, `var(--space-3)`…, light and dark by `<html data-theme>`) and styles for plain HTML, so a settings panel looks like the app's own without styles of its own. Its rules are in a CSS layer (`koldron`), so any rule of the page's own wins over them. Set `data-theme` and `data-motion` on `<html>` from the address (see above).
+
+- A Settings panel: `<div class="settings">` around it all. Sections: `<section>` with an `<h3>`, one under another; `<fieldset>` with a `<legend>` for a group of fields.
+- A field: `<div class="field"><label for="key">API key</label><input id="key" type="password" /><p class="hint">…</p></div>`; `<select>` looks like the app's dropdowns; `.error` for what went wrong, `.row` for controls side by side.
+- A switch: `<label><input type="checkbox" role="switch" /> Sync on start</label>`; checkboxes and radios the same way.
+- Buttons: `class="btn"`, `btn btn-primary` (one per page), `btn btn-danger`, `btn-small`, `btn-icon` (square, an icon and an `aria-label`). An inline [Tabler icon](https://tabler.io/icons): `<svg class="i" viewBox="0 0 24 24">` with its paths.
+- Tabs: `<div role="tablist">` of `<button role="tab" aria-selected="true|false">`, each showing a `<div role="tabpanel">`; switching them (with arrow keys too) is the page's.
+- A choice of a few: `<div class="segmented" role="radiogroup">` of `<button role="radio" aria-checked="true|false">`.
+- A list of things with buttons on each line: `<ul class="list">`, the name first in each `<li>`.
+
 ### Context
 
 The app tells a page where it is with a message (not a call, so there's no answer): `{ koldron: 1, event: "context", context }`. It's sent once the page has loaded and again whenever the context changes.

@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.2.2] - 2026-12-10
+
+### Changed
+
+- Development builds keep only line numbers as debug info, so the local Rust build folder stays much smaller.
+
 ## [1.2.1] - 2026-12-10
 
 ### Added

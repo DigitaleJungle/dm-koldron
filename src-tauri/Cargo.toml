@@ -1,6 +1,6 @@
 [package]
 name = "dm-koldron"
-version = "1.2.1"
+version = "1.2.2"
 description = "Desktop companion for Dungeon Masters running in-person sessions"
 authors = ["David Delanoye"]
 license = "MPL-2.0"
@@ -35,6 +35,10 @@ md-5 = "0.10"
 zip = { version = "9.7.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # App updates from the latest GitHub release, signature-checked (commands/updates.rs).
 tauri-plugin-updater = "2"
+
+# Line numbers only: keeps panic locations, shrinks the debug build cache several-fold.
+[profile.dev]
+debug = "line-tables-only"
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

@@ -19,7 +19,7 @@ Settings → Addons can also disable, enable and uninstall an addon (on **Save**
 
 ## Updates
 
-An addon whose manifest names its `github` repository gets an **Update to X.Y.Z** button in Settings → Addons when that repository's latest release (not a draft or pre-release) is tagged with a newer version (`v1.3.0` or `1.3.0`; three numbers) and has a `.zip` among its files. The app asks GitHub each time Settings → Addons opens; when it can't (offline, GitHub's hourly limit), it shows nothing. **Update** downloads the release's first `.zip` and goes on as **Install addon…** does: the confirmation (the permissions the installed version didn't have are marked **New**), **Save** and a restart. A `.zip` that holds another addon than the one it updates is refused.
+An addon whose manifest names its `github` repository gets an **Update to X.Y.Z** button in Settings → Addons when that repository's latest release (not a draft or pre-release) is tagged with a newer version (`v1.3.0` or `1.3.0`; three numbers) and has a `.zip` among its files. The app asks GitHub each time Settings → Addons opens; when it can't (offline, GitHub's hourly limit), it shows nothing. **Update** downloads the release's first `.zip` and goes on as **Install addon…** does: the confirmation (the permissions the installed version didn't have are marked **New**), **Save** and a restart. A `.zip` that holds another addon than the one it updates is refused. With more than one update offered, **Update all** downloads them into one confirmation.
 
 To publish an update: raise `version` in `addon.json`, tag that commit `vX.Y.Z` and publish a GitHub Release with the addon's `.zip`.
 

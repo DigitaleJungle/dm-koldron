@@ -28,15 +28,15 @@
   const t = strings.settings.addons;
   let addons = $state<AddonSummary[]>();
   let loadError = $state<string>();
-  /** A picked .zip being confirmed. */
-  let staged = $state<StagedAddon | null>(null);
-  /** Waiting for Save: a confirmed install (still unzipped in the staging folder), switches changed (id → on), and
-   *  uninstalls (id → also delete its data). */
-  let pendingInstall = $state<StagedAddon | null>(null);
+  /** Picked or downloaded .zips being confirmed (several with Update all). */
+  let staged = $state<StagedAddon[]>([]);
+  /** Waiting for Save: confirmed installs (still unzipped in the staging folder, one slot per id), switches changed
+   *  (id → on), and uninstalls (id → also delete its data). */
+  let pendingInstall = $state<StagedAddon[]>([]);
   let pendingEnabled = $state<Record<string, boolean>>({});
   let pendingUninstall = $state<Record<string, boolean>>({});
   $effect(() => {
-    dirty = !!pendingInstall || Object.keys(pendingEnabled).length + Object.keys(pendingUninstall).length > 0;
+    dirty = pendingInstall.length + Object.keys(pendingEnabled).length + Object.keys(pendingUninstall).length > 0;
   });
   /** The addon whose uninstall is being confirmed. */
   let removing = $state<string | null>(null);
@@ -61,10 +61,18 @@
       .catch(() => {});
   });
 
+  // Nothing is staged when the panel opens: what an earlier run left (quit before Save, a locked uninstall) goes.
+  $effect(() => void discardStagedAddon().catch(() => {}));
+
   // Settings closed with a .zip unzipped but not installed: it goes.
   $effect(() => () => {
-    if (staged || pendingInstall) discardStagedAddon().catch(() => {});
+    if (staged.length || pendingInstall.length) discardStagedAddon().catch(() => {});
   });
+
+  /** The row offers its update: there's one, and it isn't being confirmed or waiting for Save already. */
+  const canUpdate = (a: AddonSummary) =>
+    !!updates[a.id] && !a.removed && !(a.id in pendingUninstall) && !staged.some((s) => s.id === a.id) && !pendingInstall.some((p) => p.id === a.id);
+  const updatable = $derived(addons?.filter(canUpdate) ?? []);
 
   const permission = (p: string) => {
     const [kind, rest] = [p.slice(0, p.indexOf(":")), p.slice(p.indexOf(":") + 1)];
@@ -121,49 +129,63 @@
     cancelUninstall(id);
   }
 
-  /** Stages a .zip (picked, or an update downloaded) for confirming; `failed` words what went wrong. */
-  async function stageWith(get: () => Promise<StagedAddon | null>, failed: (reason: string) => string) {
+  type Stage = [get: () => Promise<StagedAddon | null>, failed: (reason: string) => string];
+
+  /** Stages .zips (picked, or updates downloaded) one after another for confirming, in place of any being confirmed;
+   *  each `failed` words what went wrong with its one. */
+  async function stageWith(stages: Stage[]) {
     error = undefined;
     busy = true;
-    try {
-      // A new one replaces the unzipped one, so it also replaces an install waiting for Save.
-      const picked = await get();
-      if (picked) {
-        pendingInstall = null;
-        staged = picked;
-        await tick();
-        confirmButton?.focus();
+    const picked: StagedAddon[] = [];
+    const failures: string[] = [];
+    for (const [get, failed] of stages) {
+      try {
+        const one = await get();
+        if (one) picked.push(one);
+      } catch (e) {
+        failures.push(failed(errorMessage(e)));
       }
-    } catch (e) {
-      error = failed(errorMessage(e));
-      pendingInstall = null; // staging may have emptied the unzipped folder that install was waiting in
-    } finally {
-      busy = false;
+    }
+    if (failures.length) error = failures.join(" ");
+    if (picked.length) {
+      // Each replaced the one waiting with its id; the others being confirmed go.
+      const ids = new Set(picked.map((p) => p.id));
+      for (const s of staged) if (!ids.has(s.id)) discardStagedAddon(s.id).catch(() => {});
+      pendingInstall = pendingInstall.filter((p) => !ids.has(p.id));
+      staged = picked;
+    }
+    busy = false;
+    if (picked.length) {
+      await tick();
+      confirmButton?.focus();
     }
   }
 
-  const pick = () => stageWith(stageAddon, t.installError);
-  const update = (id: string) => stageWith(() => stageAddonUpdate(id), t.updateError);
+  const pick = () => stageWith([[stageAddon, t.installError]]);
+  const update = (id: string) => stageWith([[() => stageAddonUpdate(id), t.updateError]]);
+  const updateAll = () => stageWith(updatable.map((a): Stage => [() => stageAddonUpdate(a.id), (reason) => t.updateErrorFor(a.name, reason)]));
 
   async function confirm() {
-    pendingInstall = staged;
-    staged = null;
+    const ids = new Set(staged.map((s) => s.id));
+    pendingInstall = [...pendingInstall.filter((p) => !ids.has(p.id)), ...staged];
+    staged = [];
     await tick();
     installButton?.focus();
   }
 
   async function cancel() {
-    staged = null;
+    const ids = staged.map((s) => s.id);
+    staged = [];
     await tick();
     installButton?.focus();
-    discardStagedAddon().catch(() => {}); // what's left is cleared by the next install
+    for (const id of ids) discardStagedAddon(id).catch(() => {}); // what's left is cleared when Settings → Addons opens
   }
 
-  async function undoInstall() {
-    pendingInstall = null;
+  async function undoInstall(id: string) {
+    pendingInstall = pendingInstall.filter((p) => p.id !== id);
     await tick();
     installButton?.focus();
-    discardStagedAddon().catch(() => {});
+    discardStagedAddon(id).catch(() => {});
   }
 
   function onConfirmKeydown(event: KeyboardEvent) {
@@ -172,7 +194,7 @@
     cancel();
   }
 
-  /** The dialog's Save: uninstalls, then switches, then the install. Throws what went wrong; what was saved stays
+  /** The dialog's Save: uninstalls, then switches, then the installs. Throws what went wrong; what was saved stays
    *  saved, what failed stays waiting. */
   export async function save() {
     if (!dirty) return;
@@ -198,11 +220,11 @@
           failed.push(t.changeError(errorMessage(e)));
         }
       }
-      if (pendingInstall) {
+      for (const p of pendingInstall) {
         try {
-          await installStagedAddon();
-          delete updates[pendingInstall.id]; // installed: no update to offer
-          pendingInstall = null;
+          await installStagedAddon(p.id);
+          delete updates[p.id]; // installed: no update to offer
+          pendingInstall = pendingInstall.filter((q) => q.id !== p.id);
         } catch (e) {
           failed.push(t.installError(errorMessage(e)));
         }
@@ -221,15 +243,15 @@
   export function discard() {
     pendingEnabled = {};
     pendingUninstall = {};
-    if (pendingInstall) discardStagedAddon().catch(() => {});
-    pendingInstall = null;
+    for (const p of pendingInstall) discardStagedAddon(p.id).catch(() => {});
+    pendingInstall = [];
   }
 </script>
 
 <section>
   {#if loadError}
     <p class="error" role="alert">{t.loadError(loadError)}</p>
-  {:else if addons?.length === 0 && !pendingInstall}
+  {:else if addons?.length === 0 && !pendingInstall.length}
     <p class="muted">{t.none}</p>
   {:else if addons}
     <ul class="addons">
@@ -273,7 +295,7 @@
               {#if uninstalling}
                 <button id="addon-uninstall-{addon.id}" class="btn small" disabled={busy} onclick={() => undoUninstall(addon.id)}>{t.undo}</button>
               {:else if !addon.removed}
-                {#if updates[addon.id] && staged?.id !== addon.id && pendingInstall?.id !== addon.id}
+                {#if canUpdate(addon)}
                   <button class="btn small" aria-label={t.updateName(addon.name, updates[addon.id])} disabled={busy} onclick={() => update(addon.id)}>{t.update(updates[addon.id])}</button>
                 {/if}
                 <button id="addon-uninstall-{addon.id}" class="icon-btn" aria-label={t.uninstallName(addon.name)} disabled={busy} onclick={() => askUninstall(addon.id)}>
@@ -284,46 +306,51 @@
           {/if}
         </li>
       {/each}
-      {#if pendingInstall}
+      {#each pendingInstall as p (p.id)}
         <li>
           <div class="row">
             <div class="info">
-              <p class="name">{pendingInstall.name}</p>
-              <p class="muted">{pendingInstall.version}</p>
-              <p class="note">{pendingInstall.replaces === null ? t.onSaveInstall : t.onSaveUpdate}</p>
+              <p class="name">{p.name}</p>
+              <p class="muted">{p.version}</p>
+              <p class="note">{p.replaces === null ? t.onSaveInstall : t.onSaveUpdate}</p>
             </div>
-            <button class="btn small" disabled={busy} onclick={undoInstall}>{t.undo}</button>
+            <button class="btn small" disabled={busy} onclick={() => undoInstall(p.id)}>{t.undo}</button>
           </div>
         </li>
-      {/if}
+      {/each}
     </ul>
   {/if}
 </section>
 
 <section>
-  {#if staged}
-    <div class="confirm" role="alertdialog" aria-labelledby="addon-install-text" tabindex="-1" onkeydown={onConfirmKeydown}>
-      <p id="addon-install-text" class="name">
-        {staged.replaces === null ? t.confirmInstall(staged.name, staged.version) : t.confirmUpdate(staged.name, staged.replaces, staged.version)}
-      </p>
-      {#if staged.permissions.length}
-        <p>{t.permissionsIntro}</p>
-        <ul class="permissions">
-          {#each staged.permissions as p (p)}
-            <li>{permission(p)}{#if staged.added.includes(p)} <span class="new">{t.newPermission}</span>{/if}</li>
-          {/each}
-        </ul>
-      {:else}
-        <p class="muted">{t.noPermissions}</p>
-      {/if}
+  {#if staged.length}
+    <div class="confirm" role="alertdialog" aria-labelledby={staged.map((s) => `addon-install-text-${s.id}`).join(" ")} tabindex="-1" onkeydown={onConfirmKeydown}>
+      {#each staged as s (s.id)}
+        <p id="addon-install-text-{s.id}" class="name">
+          {s.replaces === null ? t.confirmInstall(s.name, s.version) : t.confirmUpdate(s.name, s.replaces, s.version)}
+        </p>
+        {#if s.permissions.length}
+          <p>{t.permissionsIntro}</p>
+          <ul class="permissions">
+            {#each s.permissions as p (p)}
+              <li>{permission(p)}{#if s.added.includes(p)} <span class="new">{t.newPermission}</span>{/if}</li>
+            {/each}
+          </ul>
+        {:else}
+          <p class="muted">{t.noPermissions}</p>
+        {/if}
+      {/each}
       <div class="actions">
         <button class="btn small" disabled={busy} onclick={cancel}>{t.cancel}</button>
         <button bind:this={confirmButton} class="btn btn-primary small" disabled={busy} onclick={confirm}>{t.confirm}</button>
       </div>
     </div>
   {:else}
-    <div>
+    <div class="buttons">
       <button bind:this={installButton} class="btn" disabled={busy} onclick={pick}>{t.install}</button>
+      {#if updatable.length > 1}
+        <button class="btn" disabled={busy} onclick={updateAll}>{t.updateAll}</button>
+      {/if}
     </div>
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -448,6 +475,12 @@
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;
+    gap: var(--space-2);
+  }
+
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
     gap: var(--space-2);
   }
 

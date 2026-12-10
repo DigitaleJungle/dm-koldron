@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.2.1] - 2026-12-10
+
+### Added
+
+- Update all in Settings → Addons: with more than one addon update offered, downloads them all into one confirmation; each waits for Save with its own Undo.
+
+### Changed
+
+- Several addon installs can wait for Save at once; a .zip for an addon already waiting replaces it.
+
+### Fixed
+
+- The Koldron logo is centred in the app icon, the favicon, the sidebar, the Library and the Start screen.
+- Discarding Settings no longer deletes an addon .zip still being confirmed, and unsaved addon downloads left by quitting are cleared when Settings opens.
+
 ## [1.2.0] - 2026-12-10
 
 ### Added

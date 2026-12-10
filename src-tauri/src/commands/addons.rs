@@ -1841,13 +1841,28 @@ fn discard(staging: &Path) -> Result<(), StorageError> {
     }
 }
 
-/// Unzips `zip` into `staging` (replacing an earlier unzipped addon) and checks the addon in it. Only its own
-/// subfolder is cleared, so a leftover of an uninstall that's still locked can't block an install.
-fn stage(zip: &Path, staging: &Path) -> Result<Manifest, StorageError> {
+/// Where a staged addon waits: one folder per id, so several can wait for Save at once.
+fn slot(staging: &Path, id: &str) -> PathBuf {
+    staging.join("ready").join(id)
+}
+
+/// Unzips `zip` and checks the addon in it, then puts it in its slot (replacing one waiting with that id).
+/// `expected`: the id it must have (an update). Only its own subfolders are cleared, so a leftover of an uninstall
+/// that's still locked can't block an install.
+fn stage(zip: &Path, staging: &Path, expected: Option<&str>) -> Result<Manifest, StorageError> {
     let unzipped = staging.join("unzipped");
     discard(&unzipped)?;
     fs::create_dir_all(&unzipped)?;
-    let result = unzip(fs::File::open(zip)?, &unzipped, MAX_BYTES).and_then(|()| checked(&addon_root(&unzipped)?));
+    let result = unzip(fs::File::open(zip)?, &unzipped, MAX_BYTES).and_then(|()| checked(&addon_root(&unzipped)?)).and_then(|manifest| {
+        if let Some(id) = expected.filter(|id| *id != manifest.id) {
+            return Err(StorageError::Invalid(format!("The update is the addon \"{}\", not \"{id}\".", manifest.id)));
+        }
+        let slot = slot(staging, &manifest.id);
+        discard(&slot)?;
+        fs::create_dir_all(staging.join("ready"))?;
+        fs::rename(&unzipped, &slot)?;
+        Ok(manifest)
+    });
     if result.is_err() {
         let _ = discard(&unzipped);
     }
@@ -1864,11 +1879,16 @@ fn move_addon_folder(from: &Path, to: &Path) -> Result<(), StorageError> {
     })
 }
 
-/// Moves the staged addon to `addons/<id>`, replacing the one with that id; on failure the old one is put back.
+/// Moves the addon staged as `id` to `addons/<id>`, replacing the installed one; on failure the old one is put back.
 /// Its saved data (`addon-data/<id>/`) is never touched.
-fn install(staging: &Path, addons: &Path) -> Result<(), StorageError> {
-    let root = addon_root(&staging.join("unzipped"))?;
-    let target = addons.join(&checked(&root)?.id);
+fn install(staging: &Path, addons: &Path, id: &str) -> Result<(), StorageError> {
+    crate::storage::check_id(id, "addon")?;
+    let slot = slot(staging, id);
+    let root = addon_root(&slot)?;
+    if checked(&root)?.id != id {
+        return Err(StorageError::Invalid(format!("The staged addon isn't \"{id}\".")));
+    }
+    let target = addons.join(id);
     let old = staging.join("old");
     let _ = fs::remove_dir_all(&old);
     fs::create_dir_all(addons)?;
@@ -1882,7 +1902,8 @@ fn install(staging: &Path, addons: &Path) -> Result<(), StorageError> {
         }
         return Err(e.into());
     }
-    let _ = discard(staging);
+    let _ = discard(&slot);
+    let _ = discard(&old);
     Ok(())
 }
 
@@ -1904,12 +1925,7 @@ pub struct StagedAddon {
 /// Unzips and checks an addon's .zip, waiting for `install_staged_addon`. `expected`: the id it must have (an update).
 pub(crate) fn stage_zip(app: &AppHandle, zip: &Path, expected: Option<&str>) -> Result<StagedAddon, StorageError> {
     let _lock = lock_install();
-    let staging = staging_dir(app)?;
-    let manifest = stage(zip, &staging)?;
-    if let Some(id) = expected.filter(|id| *id != manifest.id) {
-        let _ = discard(&staging);
-        return Err(StorageError::Invalid(format!("The update is the addon \"{}\", not \"{id}\".", manifest.id)));
-    }
+    let manifest = stage(zip, &staging_dir(app)?, expected)?;
     let current = data_dir(app)?.join("addons").join(&manifest.id);
     let old = current.is_dir().then(|| serde_json::from_str::<Value>(&fs::read_to_string(current.join(MANIFEST)).unwrap_or_default()).unwrap_or_default());
     let replaces = old.as_ref().map(|v| v["version"].as_str().unwrap_or_default().to_string());
@@ -1933,21 +1949,29 @@ pub async fn stage_addon(app: AppHandle) -> Result<Option<StagedAddon>, StorageE
     .await
 }
 
-/// Installs the staged addon; it loads on the next start.
+/// Installs the addon staged as `id`; it loads on the next start.
 #[tauri::command]
-pub async fn install_staged_addon(app: AppHandle) -> Result<(), StorageError> {
+pub async fn install_staged_addon(app: AppHandle, id: String) -> Result<(), StorageError> {
     blocking(move || {
         let _lock = lock_install();
-        install(&staging_dir(&app)?, &data_dir(&app)?.join("addons"))
+        install(&staging_dir(&app)?, &data_dir(&app)?.join("addons"), &id)
     })
     .await
 }
 
+/// Throws away the addon staged as `id`, or every staged one without an id.
 #[tauri::command]
-pub async fn discard_staged_addon(app: AppHandle) -> Result<(), StorageError> {
+pub async fn discard_staged_addon(app: AppHandle, id: Option<String>) -> Result<(), StorageError> {
     blocking(move || {
         let _lock = lock_install();
-        discard(&staging_dir(&app)?)
+        let staging = staging_dir(&app)?;
+        match id {
+            Some(id) => {
+                crate::storage::check_id(&id, "addon")?;
+                discard(&slot(&staging, &id))
+            }
+            None => discard(&staging),
+        }
     })
     .await
 }
@@ -1985,7 +2009,7 @@ fn uninstall(
     let aside = staging.join(format!("removed-{id}"));
     let _ = fs::remove_dir_all(&aside);
     move_addon_folder(&folder, &aside)?;
-    let _ = fs::remove_dir_all(&aside); // what's left goes with the staging folder
+    let _ = fs::remove_dir_all(&aside); // what's left is cleared when Settings → Addons opens
     set_disabled(data, id, false)?;
     if delete_data {
         for name in read_list(&secret_names_file(data, id))? {
@@ -2361,23 +2385,31 @@ mod tests {
         // A zipped folder, as the system's "compress" makes it, with a macOS metadata folder beside it.
         let v1 = dir.join("v1.zip");
         fs::write(&v1, zip_of(&[("demo/addon.json", &manifest("1.0.0")), ("demo/ui/tab.html", "1"), ("__MACOSX/._x", "")]).into_inner()).unwrap();
-        assert_eq!(stage(&v1, &staging).unwrap().version, "1.0.0");
-        install(&staging, &addons).unwrap();
+        assert_eq!(stage(&v1, &staging, None).unwrap().version, "1.0.0");
+        install(&staging, &addons, "demo").unwrap();
         assert_eq!(fs::read_to_string(addons.join("demo/ui/tab.html")).unwrap(), "1");
-        assert!(!staging.exists());
+        assert!(!slot(&staging, "demo").exists());
 
         let v2 = dir.join("v2.zip");
         fs::write(&v2, zip_of(&[("addon.json", &manifest("2.0.0")), ("ui/tab.html", "2")]).into_inner()).unwrap();
-        stage(&v2, &staging).unwrap();
-        install(&staging, &addons).unwrap();
+        // Another addon waiting doesn't stop it; an update for another id is refused.
+        let other = dir.join("other.zip");
+        fs::write(&other, zip_of(&[("addon.json", &manifest("1.0.0").replace("\"demo\"", "\"other\"")), ("ui/tab.html", "o")]).into_inner()).unwrap();
+        stage(&other, &staging, None).unwrap();
+        assert!(matches!(stage(&v2, &staging, Some("other")), Err(StorageError::Invalid(_))));
+        assert!(slot(&staging, "other").exists());
+        stage(&v2, &staging, Some("demo")).unwrap();
+        install(&staging, &addons, "demo").unwrap();
+        install(&staging, &addons, "other").unwrap();
         assert_eq!(fs::read_to_string(addons.join("demo/ui/tab.html")).unwrap(), "2");
+        assert_eq!(fs::read_to_string(addons.join("other/ui/tab.html")).unwrap(), "o");
 
         // An invalid addon (its page is missing) is refused and leaves nothing staged.
         let bad = dir.join("bad.zip");
         fs::write(&bad, zip_of(&[("addon.json", &manifest("3.0.0"))]).into_inner()).unwrap();
-        assert!(matches!(stage(&bad, &staging), Err(StorageError::Invalid(_))));
+        assert!(matches!(stage(&bad, &staging, None), Err(StorageError::Invalid(_))));
         assert!(!staging.join("unzipped").exists());
-        assert!(install(&staging, &addons).is_err());
+        assert!(install(&staging, &addons, "demo").is_err());
     }
 
     #[test]

@@ -1223,6 +1223,8 @@ export const strings = {
       update: (version: string) => `Update to ${version}`,
       updateName: (name: string, version: string) => `Update ${name} to ${version}`,
       updateError: (reason: string) => `Couldn't download the update. ${reason}`,
+      updateAll: "Update all",
+      updateErrorFor: (name: string, reason: string) => `Couldn't download the update for ${name}. ${reason}`,
       uninstall: "Uninstall",
       uninstallName: (name: string) => `Uninstall ${name}`,
       disabled: "Disabled",

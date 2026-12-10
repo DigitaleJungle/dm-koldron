@@ -79,7 +79,7 @@ pub async fn stage_addon_update(app: AppHandle, id: String) -> Result<StagedAddo
         let Some((_, url)) = update_of(&manifest)? else { return Err(StorageError::Invalid(format!("There's no update for {} now.", manifest.name))) };
         let staging = staging_dir(&app)?;
         fs::create_dir_all(&staging)?;
-        let zip = staging.join("update.zip");
+        let zip = staging.join(format!("update-{id}.zip"));
         fs::write(&zip, get(&url, MAX_ZIP)?)?;
         let staged = stage_zip(&app, &zip, Some(&id));
         let _ = fs::remove_file(&zip);

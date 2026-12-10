@@ -87,13 +87,14 @@ export function stageAddonUpdate(id: string): Promise<StagedAddon> {
   return invoke("stage_addon_update", { id });
 }
 
-/** Installs the staged addon (replacing one with its id, its saved data kept); it loads after a restart. */
-export function installStagedAddon(): Promise<void> {
-  return invoke("install_staged_addon");
+/** Installs the addon staged as `id` (replacing the installed one, its saved data kept); it loads after a restart. */
+export function installStagedAddon(id: string): Promise<void> {
+  return invoke("install_staged_addon", { id });
 }
 
-export function discardStagedAddon(): Promise<void> {
-  return invoke("discard_staged_addon");
+/** Throws away the addon staged as `id`, or every staged one without an id. */
+export function discardStagedAddon(id?: string): Promise<void> {
+  return invoke("discard_staged_addon", { id: id ?? null });
 }
 
 /** Takes effect on the next start. */

@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.3] - 2026-12-10
+
+### Changed
+
+- New Koldron logo in the app icon, the favicon, the sidebar, the Library and the Start screen; in dark mode the Start screen logo shows its own light border.
+
 ## [1.0.2] - 2026-12-09
 
 ### Added

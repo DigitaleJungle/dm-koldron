@@ -100,7 +100,7 @@
   </nav>
 
   <main>
-    <!-- Inline, so the stroke can come from a theme token. Our own file, so @html is safe. -->
+    <!-- Inline, so the theme can show its border. Our own file, so @html is safe. -->
     <span class="logo" aria-hidden="true">{@html logo}</span>
     <h1>{strings.appName}</h1>
 
@@ -229,16 +229,11 @@
     display: block;
     width: 100%;
     height: 100%;
-    overflow: visible;
   }
 
-  /* Behind the fill, so only the outer half shows: twice the width for the visible size. */
-  .logo :global(#Background) {
-    stroke: var(--logo-stroke);
-    stroke-width: calc(2 * var(--logo-stroke-size));
-    stroke-linejoin: round;
-    paint-order: stroke;
-    vector-effect: non-scaling-stroke;
+  /* The logo's border (hidden in its file), shown or not by the theme. */
+  .logo :global(.koldron-logo-2) {
+    display: var(--logo-border-display);
   }
 
   h1 {

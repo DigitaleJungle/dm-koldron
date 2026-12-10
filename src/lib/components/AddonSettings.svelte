@@ -3,12 +3,14 @@
   import { dev } from "$app/environment";
   import { strings } from "$lib/strings";
   import {
+    checkAddonUpdates,
     discardStagedAddon,
     installStagedAddon,
     listAddons,
     restartApp,
     setAddonEnabled,
     stageAddon,
+    stageAddonUpdate,
     uninstallAddon,
     type AddonSummary,
     type StagedAddon,
@@ -50,6 +52,14 @@
       .catch((e) => (loadError = errorMessage(e)));
 
   $effect(() => void reload());
+
+  /** Newer releases in the addons' GitHub repositories (id → version); asked once when the panel opens, quietly. */
+  let updates = $state<Record<string, string>>({});
+  $effect(() => {
+    checkAddonUpdates()
+      .then((list) => (updates = Object.fromEntries(list.map((u) => [u.id, u.version]))))
+      .catch(() => {});
+  });
 
   // Settings closed with a .zip unzipped but not installed: it goes.
   $effect(() => () => {
@@ -111,12 +121,13 @@
     cancelUninstall(id);
   }
 
-  async function pick() {
+  /** Stages a .zip (picked, or an update downloaded) for confirming; `failed` words what went wrong. */
+  async function stageWith(get: () => Promise<StagedAddon | null>, failed: (reason: string) => string) {
     error = undefined;
     busy = true;
     try {
-      // A new pick replaces the unzipped one, so it also replaces an install waiting for Save.
-      const picked = await stageAddon();
+      // A new one replaces the unzipped one, so it also replaces an install waiting for Save.
+      const picked = await get();
       if (picked) {
         pendingInstall = null;
         staged = picked;
@@ -124,12 +135,15 @@
         confirmButton?.focus();
       }
     } catch (e) {
-      error = t.installError(errorMessage(e));
-      pendingInstall = null; // the pick emptied the unzipped folder that install was waiting in
+      error = failed(errorMessage(e));
+      pendingInstall = null; // staging may have emptied the unzipped folder that install was waiting in
     } finally {
       busy = false;
     }
   }
+
+  const pick = () => stageWith(stageAddon, t.installError);
+  const update = (id: string) => stageWith(() => stageAddonUpdate(id), t.updateError);
 
   async function confirm() {
     pendingInstall = staged;
@@ -187,6 +201,7 @@
       if (pendingInstall) {
         try {
           await installStagedAddon();
+          delete updates[pendingInstall.id]; // installed: no update to offer
           pendingInstall = null;
         } catch (e) {
           failed.push(t.installError(errorMessage(e)));
@@ -258,6 +273,9 @@
               {#if uninstalling}
                 <button id="addon-uninstall-{addon.id}" class="btn small" disabled={busy} onclick={() => undoUninstall(addon.id)}>{t.undo}</button>
               {:else if !addon.removed}
+                {#if updates[addon.id] && staged?.id !== addon.id && pendingInstall?.id !== addon.id}
+                  <button class="btn small" aria-label={t.updateName(addon.name, updates[addon.id])} disabled={busy} onclick={() => update(addon.id)}>{t.update(updates[addon.id])}</button>
+                {/if}
                 <button id="addon-uninstall-{addon.id}" class="icon-btn" aria-label={t.uninstallName(addon.name)} disabled={busy} onclick={() => askUninstall(addon.id)}>
                   <i class="ti ti-trash" aria-hidden="true"></i>
                 </button>
@@ -291,7 +309,9 @@
       {#if staged.permissions.length}
         <p>{t.permissionsIntro}</p>
         <ul class="permissions">
-          {#each staged.permissions as p (p)}<li>{permission(p)}</li>{/each}
+          {#each staged.permissions as p (p)}
+            <li>{permission(p)}{#if staged.added.includes(p)} <span class="new">{t.newPermission}</span>{/if}</li>
+          {/each}
         </ul>
       {:else}
         <p class="muted">{t.noPermissions}</p>
@@ -373,6 +393,12 @@
 
   .note {
     color: var(--color-accent);
+  }
+
+  /* A permission the addon it updates didn't have. */
+  .new {
+    color: var(--color-accent);
+    font-weight: var(--weight-semibold);
   }
 
   .name {

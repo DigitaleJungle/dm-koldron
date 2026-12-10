@@ -1774,7 +1774,7 @@ fn lock_install() -> std::sync::MutexGuard<'static, ()> {
 }
 
 /// Where a picked .zip is unzipped until it's installed or discarded.
-fn staging_dir(app: &AppHandle) -> Result<PathBuf, StorageError> {
+pub(crate) fn staging_dir(app: &AppHandle) -> Result<PathBuf, StorageError> {
     Ok(data_dir(app)?.join("addon-staging"))
 }
 
@@ -1890,6 +1890,30 @@ pub struct StagedAddon {
     /// The version of the addon with this id that it replaces ("" when that one's manifest can't be read); `None`
     /// when there's none.
     pub replaces: Option<String>,
+    /// Its permissions the addon it replaces didn't have (all of them when that one's manifest can't be read).
+    pub added: Vec<String>,
+}
+
+/// Unzips and checks an addon's .zip, waiting for `install_staged_addon`. `expected`: the id it must have (an update).
+pub(crate) fn stage_zip(app: &AppHandle, zip: &Path, expected: Option<&str>) -> Result<StagedAddon, StorageError> {
+    let _lock = lock_install();
+    let staging = staging_dir(app)?;
+    let manifest = stage(zip, &staging)?;
+    if let Some(id) = expected.filter(|id| *id != manifest.id) {
+        let _ = discard(&staging);
+        return Err(StorageError::Invalid(format!("The update is the addon \"{}\", not \"{id}\".", manifest.id)));
+    }
+    let current = data_dir(app)?.join("addons").join(&manifest.id);
+    let old = current.is_dir().then(|| serde_json::from_str::<Value>(&fs::read_to_string(current.join(MANIFEST)).unwrap_or_default()).unwrap_or_default());
+    let replaces = old.as_ref().map(|v| v["version"].as_str().unwrap_or_default().to_string());
+    let added = old.as_ref().map(|v| added_permissions(v, &manifest.permissions)).unwrap_or_default();
+    Ok(StagedAddon { id: manifest.id, name: manifest.name, version: manifest.version, permissions: manifest.permissions, replaces, added })
+}
+
+/// The permissions in `new` that the replaced addon's manifest (`old`, as JSON) doesn't have.
+fn added_permissions(old: &Value, new: &[String]) -> Vec<String> {
+    let had = |p: &str| old["permissions"].as_array().is_some_and(|list| list.iter().any(|q| q.as_str() == Some(p)));
+    new.iter().filter(|p| !had(p)).cloned().collect()
 }
 
 /// The user picks an addon's .zip; it's unzipped and checked, waiting for `install_staged_addon`. `None`: cancelled.
@@ -1897,14 +1921,7 @@ pub struct StagedAddon {
 pub async fn stage_addon(app: AppHandle) -> Result<Option<StagedAddon>, StorageError> {
     blocking(move || {
         let Some(zip) = picked_path(dialog(&app).add_filter("Addon", &["zip"]).blocking_pick_file())? else { return Ok(None) };
-        let _lock = lock_install();
-        let manifest = stage(&zip, &staging_dir(&app)?)?;
-        let current = data_dir(&app)?.join("addons").join(&manifest.id);
-        let replaces = current.is_dir().then(|| {
-            let text = fs::read_to_string(current.join(MANIFEST)).unwrap_or_default();
-            serde_json::from_str::<Value>(&text).ok().and_then(|v| v["version"].as_str().map(str::to_string)).unwrap_or_default()
-        });
-        Ok(Some(StagedAddon { id: manifest.id, name: manifest.name, version: manifest.version, permissions: manifest.permissions, replaces }))
+        stage_zip(&app, &zip, None).map(Some)
     })
     .await
 }
@@ -2428,5 +2445,13 @@ mod tests {
         assert!(matches!(edit_list(&list, "c", true), Err(StorageError::Corrupt(_))));
         assert_eq!(fs::read_to_string(&list).unwrap(), "not json");
         assert!(disabled_addons(&dir).is_empty());
+    }
+
+    #[test]
+    fn an_update_lists_the_permissions_it_adds() {
+        let new = ["secrets".to_string(), "net:api.example.com".to_string()];
+        assert_eq!(added_permissions(&serde_json::json!({ "permissions": ["secrets"] }), &new), ["net:api.example.com"]);
+        // An unreadable manifest had none: every permission counts as new.
+        assert_eq!(added_permissions(&Value::Null, &new), new);
     }
 }

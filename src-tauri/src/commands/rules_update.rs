@@ -90,7 +90,7 @@ fn updated(current: NewPack, zip: &[u8], version: &str) -> Result<NewPack, Stora
     Ok(NewPack { manifest, files, ..current })
 }
 
-fn get(url: &str, limit: u64) -> Result<Vec<u8>, StorageError> {
+pub(crate) fn get(url: &str, limit: u64) -> Result<Vec<u8>, StorageError> {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     let agent = AGENT.get_or_init(|| ureq::Agent::config_builder().https_only(true).timeout_global(Some(Duration::from_secs(300))).build().into());
     let failed = |e: ureq::Error| StorageError::Io(e.to_string());

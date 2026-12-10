@@ -48,6 +48,9 @@ pub struct Manifest {
     pub campaign: Option<CampaignScreen>,
     /// A tab in the editor of a campaign's NPCs and locations, labelled `label` with the icon `icon`, showing `entry`.
     pub world: Option<WorldTab>,
+    /// Its GitHub repository, `https://github.com/<owner>/<repo>`: Settings → Addons offers its latest release's .zip
+    /// when that's a newer version (`commands/addon_updates.rs`).
+    pub github: Option<String>,
 }
 
 /// An addon's tab in the NPC and location editors (`{ campaign, kind, id, name }` in its context).
@@ -260,7 +263,27 @@ fn check(m: &Manifest, folder: &Path, folder_name: &str) -> Vec<String> {
         check_page("world", &tab.entry, folder, &mut errors);
         check_icon("world", &tab.icon, folder, &mut errors);
     }
+    if let Some(url) = m.github.as_deref().filter(|url| github_repo(url).is_none()) {
+        errors.push(format!("github: \"{url}\" must be a repository's address, https://github.com/<owner>/<repo>."));
+    }
+    if m.github.is_some() && version_of(&m.version).is_none() {
+        errors.push(format!("version: \"{}\" must be three numbers, like 1.2.0, for updates from github.", m.version));
+    }
     errors
+}
+
+/// "v1.2.0" or "1.2.0" → [1, 2, 0]; None for anything that isn't three numbers (a pre-release isn't offered).
+pub fn version_of(v: &str) -> Option<[u64; 3]> {
+    let parts = v.trim().trim_start_matches('v').split('.').map(|p| p.bytes().all(|b| b.is_ascii_digit()).then(|| p.parse().ok()).flatten());
+    parts.collect::<Option<Vec<u64>>>()?.try_into().ok()
+}
+
+/// `https://github.com/<owner>/<repo>` (a trailing slash allowed) → "owner/repo"; `None` for anything else.
+pub fn github_repo(url: &str) -> Option<String> {
+    let path = url.strip_prefix("https://github.com/")?.trim_end_matches('/');
+    let name = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
+    let (owner, repo) = path.split_once('/')?;
+    (name(owner) && name(repo) && owner != "." && repo != "." && owner != ".." && repo != "..").then(|| format!("{owner}/{repo}"))
 }
 
 /// `icon` must be a Tabler icon's name (e.g. `map-2`) or a small .svg file inside the addon folder.
@@ -423,5 +446,25 @@ mod tests {
         for bad in ["http://api.github.com/", "https://user@host/", "https://host:8080/", "https:///x", "ftp://x"] {
             assert_eq!(https_host(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn github_must_be_a_repository_address() {
+        assert_eq!(github_repo("https://github.com/DigitaleJungle/koldron-kolly-ai/").as_deref(), Some("DigitaleJungle/koldron-kolly-ai"));
+        for bad in ["http://github.com/a/b", "https://github.com/a", "https://github.com/a/b/releases", "https://github.com/../b", "https://example.com/a/b"] {
+            assert_eq!(github_repo(bad), None, "{bad}");
+        }
+        let dir = temp_dir("github");
+        let mut m = manifest("importer");
+        m["github"] = "https://github.com/me/importer".into();
+        write_addon(&dir, "importer", m.clone());
+        assert_eq!(load_dir(&dir).unwrap().0.len(), 1);
+        m["github"] = "https://github.com/me".into();
+        write_addon(&dir, "importer", m.clone());
+        assert!(load_dir(&dir).unwrap().1[0].errors[0].contains("github"));
+        m["github"] = "https://github.com/me/importer".into();
+        m["version"] = "1.2".into();
+        write_addon(&dir, "importer", m);
+        assert!(load_dir(&dir).unwrap().1[0].errors[0].starts_with("version"));
     }
 }

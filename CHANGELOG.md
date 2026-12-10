@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0] - 2026-12-10
+
+### Added
+
+- Addon updates: an addon that names its GitHub repository (`github` in addon.json) gets an Update to X.Y.Z button in Settings → Addons when its latest release is newer; the update installs like a picked .zip, on Save and after a restart.
+- The install confirmation marks the permissions an update adds as New.
+
 ## [1.0.3] - 2026-12-10
 
 ### Changed

@@ -65,12 +65,26 @@ export function listAddons(): Promise<AddonSummary[]> {
 }
 
 /** Mirrors `StagedAddon`: a picked .zip, unzipped and checked, waiting to be installed. `replaces`: the version of
- * the installed addon with this id ("" when unreadable), or null when there's none. */
-export type StagedAddon = { id: string; name: string; version: string; permissions: string[]; replaces: string | null };
+ * the installed addon with this id ("" when unreadable), or null when there's none; `added`: its permissions that
+ * addon didn't have. */
+export type StagedAddon = { id: string; name: string; version: string; permissions: string[]; replaces: string | null; added: string[] };
 
 /** The user picks an addon's .zip; null when cancelled. Rejects with a StorageError when it isn't a valid addon. */
 export function stageAddon(): Promise<StagedAddon | null> {
   return invoke("stage_addon");
+}
+
+/** Mirrors `AddonUpdate`: a newer release in the addon's GitHub repository. */
+export type AddonUpdate = { id: string; version: string };
+
+/** The installed addons whose GitHub repository has a newer release; one that can't be asked is left out. */
+export function checkAddonUpdates(): Promise<AddonUpdate[]> {
+  return invoke("check_addon_updates");
+}
+
+/** Downloads an addon's update and stages it like a picked .zip. Rejects with a StorageError. */
+export function stageAddonUpdate(id: string): Promise<StagedAddon> {
+  return invoke("stage_addon_update", { id });
 }
 
 /** Installs the staged addon (replacing one with its id, its saved data kept); it loads after a restart. */

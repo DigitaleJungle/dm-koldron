@@ -96,6 +96,8 @@ pub fn run() {
             commands::addons::stage_addon,
             commands::addons::install_staged_addon,
             commands::addons::discard_staged_addon,
+            commands::addon_updates::check_addon_updates,
+            commands::addon_updates::stage_addon_update,
             commands::addons::set_addon_enabled,
             commands::addons::uninstall_addon,
             commands::addons::restart_app,

@@ -17,6 +17,12 @@ A development build uses `be.digitalejungle.koldron.dev` instead. Settings → A
 
 Settings → Addons can also disable, enable and uninstall an addon (on **Save**, taking effect after a restart). Uninstalling, or removing the folder by hand, removes the addon. Data it saved (`addon-data/<id>/`, with `storage.*File` files in `files/`) and packs it installed (`packs/<id>/`) stay, unless you tick **Also delete its saved data and secrets** when uninstalling: then its data folder and the secrets it stored with `secrets.set` go too (packs always stay).
 
+## Updates
+
+An addon whose manifest names its `github` repository gets an **Update to X.Y.Z** button in Settings → Addons when that repository's latest release (not a draft or pre-release) is tagged with a newer version (`v1.3.0` or `1.3.0`; three numbers) and has a `.zip` among its files. The app asks GitHub each time Settings → Addons opens; when it can't (offline, GitHub's hourly limit), it shows nothing. **Update** downloads the release's first `.zip` and goes on as **Install addon…** does: the confirmation (the permissions the installed version didn't have are marked **New**), **Save** and a restart. A `.zip` that holds another addon than the one it updates is refused.
+
+To publish an update: raise `version` in `addon.json`, tag that commit `vX.Y.Z` and publish a GitHub Release with the addon's `.zip`.
+
 ## The folder
 
 ```
@@ -62,6 +68,7 @@ File names: plain ASCII, no spaces.
 | `campaign` | Optional. A screen in every campaign's sidebar, labelled `label` (at most 40 characters) with the icon `icon`: a [Tabler icon](https://tabler.io/icons) name, e.g. `map-2`, or an `.svg` file in the addon folder (at most 16 KB, e.g. `ui/mark.svg`), drawn as a mask in the text colour like the app's icons, so only its shape counts (anything else in the file is ignored, and nothing in it runs), after the app's own screens until moved (the sidebar's grip moves it, like the others). Its page `entry` fills the screen below the campaign header and scrolls itself; it hears the campaign in its context. With `"sidebar": true` the page has a side column: the campaign header then shows a button to hide or show it (remembered per addon on this device), and the page hears which in its context. The page is closed while Settings is open and loads again when it closes. The addon can hide and show it per campaign (`campaign.setVisible`); `"visible": false` hides it in every campaign until the addon shows it there. Hidden, or without the addon, the item is gone and its address shows the campaign's Home. |
 | `home` | Optional. A widget on every campaign's Home, showing the page `entry`. `label` (at most 40 characters) is its name for screen readers and in **Add widget**. It moves, resizes and comes off Home like the app's own widgets (one column wide at first). The page sets its own height with `ui.setHeight`, hears which campaign and its width in its context, and can open the addon's Library tab with `ui.openLibrary` or its campaign screen with `ui.openCampaignScreen`. |
 | `world` | Optional. A tab in the editor of a campaign's NPCs and locations (on the Sessions overview, in Manage locations and Manage NPCs), after the editor's own tabs, with the icon `icon` (a [Tabler icon](https://tabler.io/icons) name, e.g. `world`, or an `.svg` file in the addon folder, as for `campaign`) and `label` (at most 40 characters) as its name for screen readers. Its page `entry` fills the tab's panel and hears the NPC or location in its context; it can open the addon's campaign screen with `ui.openCampaignScreen`. Whatever the addon keeps about an entry it keeps itself (`storage.*`); the app stores nothing for it. |
+| `github` | Optional. The addon's GitHub repository, `https://github.com/<owner>/<repo>`, for updates (see Updates); `version` is then three numbers (`1.2.0`). Apps older than 1.1.0 refuse a manifest with this field. |
 
 ### Permissions
 

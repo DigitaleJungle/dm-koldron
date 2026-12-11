@@ -74,8 +74,8 @@ export function stageAddon(): Promise<StagedAddon | null> {
   return invoke("stage_addon");
 }
 
-/** Mirrors `AddonUpdate`: a newer release in the addon's GitHub repository. */
-export type AddonUpdate = { id: string; version: string };
+/** Mirrors `AddonUpdate`: a newer release in the addon's GitHub repository; `notes`: its release notes (Markdown). */
+export type AddonUpdate = { id: string; version: string; notes: string };
 
 /** The installed addons whose GitHub repository has a newer release; one that can't be asked is left out. */
 export function checkAddonUpdates(): Promise<AddonUpdate[]> {
@@ -85,6 +85,11 @@ export function checkAddonUpdates(): Promise<AddonUpdate[]> {
 /** Downloads an addon's update and stages it like a picked .zip. Rejects with a StorageError. */
 export function stageAddonUpdate(id: string): Promise<StagedAddon> {
   return invoke("stage_addon_update", { id });
+}
+
+/** Skip version: that version of the addon isn't offered again (a newer one is). */
+export function skipAddonUpdate(id: string, version: string): Promise<void> {
+  return invoke("skip_addon_update", { id, version });
 }
 
 /** Installs the addon staged as `id` (replacing the installed one, its saved data kept); it loads after a restart. */

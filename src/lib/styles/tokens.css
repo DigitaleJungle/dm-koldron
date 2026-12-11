@@ -48,6 +48,7 @@
   --color-focus: var(--potion);
   --color-danger: var(--danger);
   --color-danger-soft: color-mix(in srgb, var(--danger) 12%, var(--surface-raised)); /* derived */
+  --color-warning: var(--ember); /* needs a look before going on: an addon update asking for new permissions */
   /* Stripes of the hatching on what's hidden from players (base.css .hatched); body text stays ≥ 10:1 on it. */
   --color-hatch: color-mix(in srgb, var(--danger) 16%, var(--surface-raised)); /* derived */
   --color-success: var(--potion); /* Koldron: potion is success and "ready to run" */

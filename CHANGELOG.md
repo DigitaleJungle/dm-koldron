@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.2.3] - 2026-12-11
+
+### Added
+
+- Settings → Addons lists available addon updates at the top, each with whether it asks for new permissions; Review updates opens them in place with their release notes, new permissions and Skip version.
+- A banner with Later and Restart now when addon changes wait for a restart.
+
+### Changed
+
+- Addon updates download when Settings → Addons opens and install straight from the review, without waiting for Save; Update to <version> in each row and Update all are gone.
+- Install addon… moved to the top of Settings → Addons.
+
 ## [1.2.2] - 2026-12-10
 
 ### Changed

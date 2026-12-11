@@ -1,5 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import { slide } from "svelte/transition";
+  import { moveMotion } from "$lib/motion";
   import { dev } from "$app/environment";
   import { strings } from "$lib/strings";
   import {
@@ -9,10 +11,12 @@
     listAddons,
     restartApp,
     setAddonEnabled,
+    skipAddonUpdate,
     stageAddon,
     stageAddonUpdate,
     uninstallAddon,
     type AddonSummary,
+    type AddonUpdate,
     type StagedAddon,
   } from "$lib/api/addons";
   import { errorMessage } from "$lib/api/storage";
@@ -22,14 +26,15 @@
 
   // Settings → Addons: the addons in the data folder, installing one from a .zip, enabling, disabling and
   // uninstalling. Changes wait for the dialog's Save (`save`) or are thrown away (`discard`); `dirty` says there's
-  // something to save. Saved changes take effect after a restart, as addons are read once per run.
+  // something to save. Updates are the exception: reviewed at the top and installed at once. Either takes effect after
+  // a restart, as addons are read once per run.
   // `unsaved`: the dialog has changes not saved yet, which a restart would lose.
   let { dirty = $bindable(false), unsaved }: { dirty?: boolean; unsaved: boolean } = $props();
   const t = strings.settings.addons;
   let addons = $state<AddonSummary[]>();
   let loadError = $state<string>();
-  /** Picked or downloaded .zips being confirmed (several with Update all). */
-  let staged = $state<StagedAddon[]>([]);
+  /** A picked .zip being confirmed. */
+  let staged = $state<StagedAddon | null>(null);
   /** Waiting for Save: confirmed installs (still unzipped in the staging folder, one slot per id), switches changed
    *  (id → on), and uninstalls (id → also delete its data). */
   let pendingInstall = $state<StagedAddon[]>([]);
@@ -45,6 +50,8 @@
   let error = $state<string>();
   let confirmButton: HTMLButtonElement | undefined = $state();
   let installButton: HTMLButtonElement | undefined = $state();
+  let reviewButton: HTMLButtonElement | undefined = $state();
+  let restartButton: HTMLButtonElement | undefined = $state();
 
   const reload = () =>
     listAddons()
@@ -53,26 +60,119 @@
 
   $effect(() => void reload());
 
-  /** Newer releases in the addons' GitHub repositories (id → version); asked once when the panel opens, quietly. */
-  let updates = $state<Record<string, string>>({});
+  /** Newer releases in the addons' GitHub repositories, asked once when the panel opens, quietly; each one is
+   *  downloaded and staged right away (its staged addon, or why it couldn't be; none yet while downloading), so the
+   *  list can say what it asks for and the review is ready. */
+  let offers = $state<AddonUpdate[]>([]);
+  let downloads = $state<Record<string, StagedAddon | string>>({});
+  /** Settings closed: the downloads still to come don't start. */
+  let closed = false;
   $effect(() => {
-    checkAddonUpdates()
-      .then((list) => (updates = Object.fromEntries(list.map((u) => [u.id, u.version]))))
+    // Nothing is staged when the panel opens: what an earlier run left (quit before Save, a locked uninstall) goes
+    // first, so it can't throw these downloads away.
+    discardStagedAddon()
+      .catch(() => {})
+      .then(checkAddonUpdates)
+      .then(async (list) => {
+        offers = list;
+        for (const u of list) {
+          if (closed) break;
+          // shortcut: a .zip picked for the same addon while this downloads loses its staging slot; rare, so not guarded.
+          if (staged?.id === u.id || pendingInstall.some((p) => p.id === u.id)) continue;
+          await stageAddonUpdate(u.id).then(
+            (s) => (downloads[u.id] = s),
+            (e) => (downloads[u.id] = t.updateError(errorMessage(e))),
+          );
+        }
+      })
       .catch(() => {});
   });
 
-  // Nothing is staged when the panel opens: what an earlier run left (quit before Save, a locked uninstall) goes.
-  $effect(() => void discardStagedAddon().catch(() => {}));
-
-  // Settings closed with a .zip unzipped but not installed: it goes.
+  // Settings closed: what's unzipped but not installed goes.
   $effect(() => () => {
-    if (staged.length || pendingInstall.length) discardStagedAddon().catch(() => {});
+    closed = true;
+    if (staged || pendingInstall.length || Object.keys(downloads).length) discardStagedAddon().catch(() => {});
   });
 
-  /** The row offers its update: there's one, and it isn't being confirmed or waiting for Save already. */
-  const canUpdate = (a: AddonSummary) =>
-    !!updates[a.id] && !a.removed && !(a.id in pendingUninstall) && !staged.some((s) => s.id === a.id) && !pendingInstall.some((p) => p.id === a.id);
-  const updatable = $derived(addons?.filter(canUpdate) ?? []);
+  const nameOf = (id: string) => addons?.find((a) => a.id === id)?.name ?? id;
+  const fromOf = (id: string) => addons?.find((a) => a.id === id)?.version ?? "";
+  /** Offered: installed, not uninstalled or about to be, and not replaced by a picked .zip. */
+  const shownOffers = $derived(
+    offers.filter((u) => {
+      const a = addons?.find((x) => x.id === u.id);
+      return a && !a.removed && !(u.id in pendingUninstall) && staged?.id !== u.id && !pendingInstall.some((p) => p.id === u.id);
+    }),
+  );
+  const downloaded = (u: AddonUpdate) => {
+    const d = downloads[u.id];
+    return typeof d === "object" ? d : null;
+  };
+  const ready = $derived(shownOffers.filter(downloaded));
+
+  /** Reviewing the downloaded updates; `skipped`: the ones unticked (left for now). */
+  let reviewing = $state(false);
+  let skipped = $state<Record<string, boolean>>({});
+  let updating = $state(false);
+  const chosen = $derived(ready.filter((u) => !skipped[u.id]));
+
+  async function openReview() {
+    skipped = {};
+    reviewing = true;
+    await tick();
+    document.querySelector<HTMLInputElement>("#addon-review input")?.focus();
+  }
+
+  async function closeReview() {
+    reviewing = false;
+    await tick();
+    reviewButton?.focus();
+  }
+
+  function onReviewKeydown(event: KeyboardEvent) {
+    if (event.key !== "Escape" || !reviewing) return;
+    event.preventDefault(); // close the review, not the dialog
+    closeReview();
+  }
+
+  /** Skip version: not offered again; its download goes. */
+  async function skip(u: AddonUpdate) {
+    error = undefined;
+    updating = true; // one at a time: each rewrites the list of skipped versions
+    try {
+      await skipAddonUpdate(u.id, u.version);
+      offers = offers.filter((o) => o.id !== u.id);
+      delete downloads[u.id];
+      discardStagedAddon(u.id).catch(() => {});
+      if (ready.length === 0) closeReview();
+    } catch (e) {
+      error = t.skipError(errorMessage(e));
+    } finally {
+      updating = false;
+    }
+  }
+
+  /** Installs the ticked updates now (not on Save); they load after a restart. What failed stays offered. */
+  async function installUpdates() {
+    error = undefined;
+    updating = true;
+    const failed: string[] = [];
+    for (const u of chosen) {
+      try {
+        await installStagedAddon(u.id);
+        offers = offers.filter((o) => o.id !== u.id);
+        delete downloads[u.id];
+      } catch (e) {
+        failed.push(t.updateFailed(nameOf(u.id), errorMessage(e)));
+      }
+    }
+    updating = false;
+    if (failed.length) error = failed.join(" ");
+    await reload();
+    reviewing = false;
+    laterPressed = false;
+    await tick();
+    (restartButton ?? reviewButton ?? installButton)?.focus();
+  }
 
   const permission = (p: string) => {
     const [kind, rest] = [p.slice(0, p.indexOf(":")), p.slice(p.indexOf(":") + 1)];
@@ -82,6 +182,8 @@
   const enabledOf = (a: AddonSummary) => pendingEnabled[a.id] ?? a.enabled;
 
   const restartNeeded = $derived(addons?.some(restartPending) ?? false);
+  /** Later: the banner goes until something else needs the restart. */
+  let laterPressed = $state(false);
 
   function status(a: AddonSummary): string | null {
     const s = addonStatus(a, { enabled: pendingEnabled, uninstall: pendingUninstall });
@@ -129,56 +231,45 @@
     cancelUninstall(id);
   }
 
-  type Stage = [get: () => Promise<StagedAddon | null>, failed: (reason: string) => string];
-
-  /** Stages .zips (picked, or updates downloaded) one after another for confirming, in place of any being confirmed;
-   *  each `failed` words what went wrong with its one. */
-  async function stageWith(stages: Stage[]) {
+  /** Install addon…: stages the picked .zip for confirming, in place of any being confirmed. */
+  async function pick() {
     error = undefined;
     busy = true;
-    const picked: StagedAddon[] = [];
-    const failures: string[] = [];
-    for (const [get, failed] of stages) {
-      try {
-        const one = await get();
-        if (one) picked.push(one);
-      } catch (e) {
-        failures.push(failed(errorMessage(e)));
+    try {
+      const one = await stageAddon();
+      if (one) {
+        // It took the staging slot for its id: an install waiting or an update downloaded for that addon is gone.
+        if (staged && staged.id !== one.id) discardStagedAddon(staged.id).catch(() => {});
+        pendingInstall = pendingInstall.filter((p) => p.id !== one.id);
+        offers = offers.filter((o) => o.id !== one.id);
+        delete downloads[one.id];
+        staged = one;
       }
-    }
-    if (failures.length) error = failures.join(" ");
-    if (picked.length) {
-      // Each replaced the one waiting with its id; the others being confirmed go.
-      const ids = new Set(picked.map((p) => p.id));
-      for (const s of staged) if (!ids.has(s.id)) discardStagedAddon(s.id).catch(() => {});
-      pendingInstall = pendingInstall.filter((p) => !ids.has(p.id));
-      staged = picked;
+    } catch (e) {
+      error = t.installError(errorMessage(e));
     }
     busy = false;
-    if (picked.length) {
+    if (staged) {
       await tick();
       confirmButton?.focus();
     }
   }
 
-  const pick = () => stageWith([[stageAddon, t.installError]]);
-  const update = (id: string) => stageWith([[() => stageAddonUpdate(id), t.updateError]]);
-  const updateAll = () => stageWith(updatable.map((a): Stage => [() => stageAddonUpdate(a.id), (reason) => t.updateErrorFor(a.name, reason)]));
-
   async function confirm() {
-    const ids = new Set(staged.map((s) => s.id));
-    pendingInstall = [...pendingInstall.filter((p) => !ids.has(p.id)), ...staged];
-    staged = [];
+    if (!staged) return;
+    const one = staged;
+    pendingInstall = [...pendingInstall.filter((p) => p.id !== one.id), one];
+    staged = null;
     await tick();
     installButton?.focus();
   }
 
   async function cancel() {
-    const ids = staged.map((s) => s.id);
-    staged = [];
+    const id = staged?.id;
+    staged = null;
     await tick();
     installButton?.focus();
-    for (const id of ids) discardStagedAddon(id).catch(() => {}); // what's left is cleared when Settings → Addons opens
+    if (id) discardStagedAddon(id).catch(() => {}); // what's left is cleared when Settings → Addons opens
   }
 
   async function undoInstall(id: string) {
@@ -223,7 +314,6 @@
       for (const p of pendingInstall) {
         try {
           await installStagedAddon(p.id);
-          delete updates[p.id]; // installed: no update to offer
           pendingInstall = pendingInstall.filter((q) => q.id !== p.id);
         } catch (e) {
           failed.push(t.installError(errorMessage(e)));
@@ -231,6 +321,7 @@
       }
     } finally {
       busy = false;
+      laterPressed = false;
       await reload();
     }
     if (failed.length) {
@@ -248,12 +339,158 @@
   }
 </script>
 
+{#snippet versions(from: string, to: string)}
+  <span class="dice versions">{from} → <span class="to">{to}</span></span>
+{/snippet}
+
+{#snippet permissionList(list: string[])}
+  <ul class="permissions">
+    {#each list as p (p)}
+      <li>{permission(p)}</li>
+    {/each}
+  </ul>
+{/snippet}
+
+<section>
+  {#if staged}
+    {@const s = staged}
+    <div class="confirm" role="alertdialog" aria-labelledby="addon-install-text" tabindex="-1" onkeydown={onConfirmKeydown}>
+      <p id="addon-install-text" class="name">
+        {s.replaces === null ? t.confirmInstall(s.name, s.version) : t.confirmUpdate(s.name, s.replaces, s.version)}
+      </p>
+      {#if s.permissions.length}
+        <p>{t.permissionsIntro}</p>
+        <ul class="permissions">
+          {#each s.permissions as p (p)}
+            <li>{permission(p)}{#if s.added.includes(p)} <span class="new">{t.newPermission}</span>{/if}</li>
+          {/each}
+        </ul>
+      {:else}
+        <p class="muted">{t.noPermissions}</p>
+      {/if}
+      <div class="actions">
+        <button class="btn small" disabled={busy} onclick={cancel}>{t.cancel}</button>
+        <button bind:this={confirmButton} class="btn btn-primary small" disabled={busy} onclick={confirm}>{t.confirm}</button>
+      </div>
+    </div>
+  {:else}
+    <div class="top">
+      <button bind:this={installButton} class="btn" disabled={busy || updating} onclick={pick}>{t.install}</button>
+    </div>
+  {/if}
+  {#if error}<p class="error" role="alert">{error}</p>{/if}
+
+  {#if restartNeeded && !laterPressed && !reviewing}
+    <div class="banner" role="status">
+      <i class="ti ti-refresh" aria-hidden="true"></i>
+      <p class="name">{t.restartToApply}</p>
+      {#if dev}
+        <!-- A restart would leave `tauri dev`: it stops the dev server when this process quits, so the new one can't load. -->
+        <p class="muted">{t.restartDev}</p>
+      {:else}
+        <button class="btn small" onclick={() => (laterPressed = true)}>{t.later}</button>
+        <button
+          bind:this={restartButton}
+          class="btn btn-primary small"
+          disabled={unsaved}
+          aria-describedby={unsaved ? "addon-restart-unsaved" : undefined}
+          onclick={() => restartApp()}>{t.restart}</button
+        >
+      {/if}
+    </div>
+    {#if unsaved && !dev}<p id="addon-restart-unsaved" class="muted">{t.restartUnsaved}</p>{/if}
+  {/if}
+
+  {#if shownOffers.length}
+    <div
+      id="addon-review"
+      class="updates"
+      role={reviewing ? "dialog" : "group"}
+      aria-labelledby="addon-updates-title"
+      tabindex="-1"
+      onkeydown={onReviewKeydown}
+    >
+      <div class="head">
+        <h3 id="addon-updates-title">{reviewing ? t.reviewTitle(ready.length) : t.updatesReady(shownOffers.length)}</h3>
+        {#if !reviewing}
+          <button bind:this={reviewButton} class="btn btn-primary small" disabled={ready.length === 0 || busy} onclick={openReview}>{t.reviewUpdates}</button>
+        {/if}
+      </div>
+      <ul>
+        {#each shownOffers as u (u.id)}
+          {@const s = downloaded(u)}
+          {@const failed = typeof downloads[u.id] === "string" ? (downloads[u.id] as string) : null}
+          <li class="offer">
+            {#if reviewing && s}
+              <label class="pick">
+                <input type="checkbox" checked={!skipped[u.id]} disabled={updating} onchange={(e) => (skipped[u.id] = !e.currentTarget.checked)} />
+                <span class="name">{s.name}</span>
+                {@render versions(s.replaces ?? "", s.version)}
+              </label>
+            {:else}
+              <div class="pick">
+                <span class="name">{nameOf(u.id)}</span>
+                {@render versions(fromOf(u.id), u.version)}
+                {#if failed}
+                  <span class="why bad">{failed}</span>
+                {:else if !s}
+                  <span class="why muted" role="status">{t.downloading}</span>
+                {:else if reviewing}
+                  <!-- downloaded during the review: the details follow below -->
+                {:else if s.added.length}
+                  <span class="why warn"><i class="ti ti-alert-triangle" aria-hidden="true"></i>{t.asksNew(s.added.length)}</span>
+                {:else}
+                  <span class="why ok"><i class="ti ti-check" aria-hidden="true"></i>{t.noNewPermissions}</span>
+                {/if}
+              </div>
+            {/if}
+            {#if reviewing && s}
+              {@const kept = s.permissions.filter((p) => !s.added.includes(p))}
+              <div class="details" transition:slide={moveMotion()}>
+                {#if u.notes.trim()}
+                  <div>
+                    <h4 class="label">{t.whatsNew}</h4>
+                    <!-- shortcut: GitHub's Markdown shows as plain text; render it once the app has a Markdown renderer. -->
+                    <p class="notes">{u.notes.trim()}</p>
+                  </div>
+                {/if}
+                {#if s.added.length}
+                  <div class="asks">
+                    <h4><i class="ti ti-alert-triangle" aria-hidden="true"></i>{t.wantsTo(s.name)}</h4>
+                    {@render permissionList(s.added)}
+                  </div>
+                {:else}
+                  <p class="ok"><i class="ti ti-check" aria-hidden="true"></i>{t.noNewPermissions}</p>
+                {/if}
+                {#if kept.length}
+                  <details>
+                    <summary>{t.alreadyCan}</summary>
+                    {@render permissionList(kept)}
+                  </details>
+                {/if}
+                <div><button class="text-btn" disabled={updating} onclick={() => skip(u)}>{t.skipVersion(u.version)}</button></div>
+              </div>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+      {#if reviewing}
+        <div class="actions" transition:slide={moveMotion()}>
+          <button class="btn small" disabled={updating} onclick={closeReview}>{t.cancel}</button>
+          <button class="btn btn-primary small" disabled={updating || chosen.length === 0} onclick={installUpdates}>{t.updateCount(chosen.length)}</button>
+        </div>
+      {/if}
+    </div>
+  {/if}
+</section>
+
 <section>
   {#if loadError}
     <p class="error" role="alert">{t.loadError(loadError)}</p>
   {:else if addons?.length === 0 && !pendingInstall.length}
     <p class="muted">{t.none}</p>
   {:else if addons}
+    {#if shownOffers.length || restartNeeded}<h3 class="label">{t.installed}</h3>{/if}
     <ul class="addons">
       {#each addons as addon (addon.id)}
         {@const note = status(addon)}
@@ -295,9 +532,6 @@
               {#if uninstalling}
                 <button id="addon-uninstall-{addon.id}" class="btn small" disabled={busy} onclick={() => undoUninstall(addon.id)}>{t.undo}</button>
               {:else if !addon.removed}
-                {#if canUpdate(addon)}
-                  <button class="btn small" aria-label={t.updateName(addon.name, updates[addon.id])} disabled={busy} onclick={() => update(addon.id)}>{t.update(updates[addon.id])}</button>
-                {/if}
                 <button id="addon-uninstall-{addon.id}" class="icon-btn" aria-label={t.uninstallName(addon.name)} disabled={busy} onclick={() => askUninstall(addon.id)}>
                   <i class="ti ti-trash" aria-hidden="true"></i>
                 </button>
@@ -322,49 +556,6 @@
   {/if}
 </section>
 
-<section>
-  {#if staged.length}
-    <div class="confirm" role="alertdialog" aria-labelledby={staged.map((s) => `addon-install-text-${s.id}`).join(" ")} tabindex="-1" onkeydown={onConfirmKeydown}>
-      {#each staged as s (s.id)}
-        <p id="addon-install-text-{s.id}" class="name">
-          {s.replaces === null ? t.confirmInstall(s.name, s.version) : t.confirmUpdate(s.name, s.replaces, s.version)}
-        </p>
-        {#if s.permissions.length}
-          <p>{t.permissionsIntro}</p>
-          <ul class="permissions">
-            {#each s.permissions as p (p)}
-              <li>{permission(p)}{#if s.added.includes(p)} <span class="new">{t.newPermission}</span>{/if}</li>
-            {/each}
-          </ul>
-        {:else}
-          <p class="muted">{t.noPermissions}</p>
-        {/if}
-      {/each}
-      <div class="actions">
-        <button class="btn small" disabled={busy} onclick={cancel}>{t.cancel}</button>
-        <button bind:this={confirmButton} class="btn btn-primary small" disabled={busy} onclick={confirm}>{t.confirm}</button>
-      </div>
-    </div>
-  {:else}
-    <div class="buttons">
-      <button bind:this={installButton} class="btn" disabled={busy} onclick={pick}>{t.install}</button>
-      {#if updatable.length > 1}
-        <button class="btn" disabled={busy} onclick={updateAll}>{t.updateAll}</button>
-      {/if}
-    </div>
-  {/if}
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
-  {#if restartNeeded && dev}
-    <!-- A restart would leave `tauri dev`: it stops the dev server when this process quits, so the new one can't load. -->
-    <p class="muted" role="status">{t.restartDev}</p>
-  {:else if restartNeeded}
-    <div>
-      <button class="btn btn-primary" disabled={unsaved} aria-describedby={unsaved ? "addon-restart-unsaved" : undefined} onclick={() => restartApp()}>{t.restart}</button>
-    </div>
-    {#if unsaved}<p id="addon-restart-unsaved" class="muted">{t.restartUnsaved}</p>{/if}
-  {/if}
-</section>
-
 <style>
   section {
     display: flex;
@@ -378,6 +569,15 @@
     overflow-wrap: anywhere;
   }
 
+  h3 {
+    font-size: var(--text-md);
+    font-weight: var(--weight-semibold);
+  }
+
+  h3.label {
+    font: var(--text-label);
+  }
+
   .muted {
     color: var(--color-text-muted);
   }
@@ -388,6 +588,149 @@
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+
+  .top {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .updates {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-md);
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
+  .offer {
+    display: flex;
+    flex-direction: column;
+    padding: var(--space-2) 0;
+    border-top: var(--border-width) solid var(--color-border);
+  }
+
+  .versions {
+    color: var(--color-text-muted);
+  }
+
+  .to {
+    color: var(--color-text);
+  }
+
+  .why {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .ok {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    color: var(--color-success);
+  }
+
+  .warn {
+    color: var(--color-warning);
+  }
+
+  .bad {
+    color: var(--color-danger);
+  }
+
+  .pick {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-4);
+    min-height: var(--control-height-sm);
+    font-size: var(--text-sm);
+  }
+
+  .pick .name {
+    flex: 1;
+  }
+
+  /* Under the name, past the checkbox. */
+  .details {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-2) 0 var(--space-1) calc(var(--space-4) + 1rem);
+  }
+
+  .notes {
+    white-space: pre-line;
+  }
+
+  .asks {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border: var(--border-width) solid var(--color-warning);
+    border-radius: var(--radius-md);
+  }
+
+  .asks h4 {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    color: var(--color-warning);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+  }
+
+  summary {
+    font-size: var(--text-sm);
+    color: var(--color-link);
+    cursor: pointer;
+  }
+
+  details > .permissions {
+    margin-top: var(--space-1);
+  }
+
+  .text-btn {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-link);
+    font-size: var(--text-sm);
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .text-btn:disabled {
+    color: var(--color-text-muted);
+    cursor: default;
+  }
+
+  .banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border: var(--border-width) solid var(--color-accent);
+    border-radius: var(--radius-md);
+  }
+
+  .banner .ti {
+    color: var(--color-accent);
+  }
+
+  .banner .name {
+    flex: 1;
   }
 
   .addons > li {
@@ -475,12 +818,6 @@
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;
-    gap: var(--space-2);
-  }
-
-  .buttons {
-    display: flex;
-    flex-wrap: wrap;
     gap: var(--space-2);
   }
 

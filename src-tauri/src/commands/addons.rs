@@ -64,7 +64,7 @@ fn set_disabled(data: &Path, id: &str, off: bool) -> Result<(), StorageError> {
 }
 
 /// A JSON list of names: empty when there's no file, `Corrupt` when it can't be read.
-fn read_list(path: &Path) -> Result<Vec<String>, StorageError> {
+pub(crate) fn read_list(path: &Path) -> Result<Vec<String>, StorageError> {
     match fs::read_to_string(path) {
         Ok(text) => serde_json::from_str(&text).map_err(|e| StorageError::Corrupt(format!("{}: {e}", path.display()))),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
@@ -73,7 +73,7 @@ fn read_list(path: &Path) -> Result<Vec<String>, StorageError> {
 }
 
 /// Adds `item` to the list in `path` (`keep`) or takes it out. A list that can't be read is never saved over.
-fn edit_list(path: &Path, item: &str, keep: bool) -> Result<(), StorageError> {
+pub(crate) fn edit_list(path: &Path, item: &str, keep: bool) -> Result<(), StorageError> {
     let mut items = read_list(path)?;
     if items.iter().any(|i| i == item) == keep {
         return Ok(());

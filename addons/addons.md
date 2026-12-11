@@ -60,7 +60,7 @@ File names: plain ASCII, no spaces.
 | `id` | Lowercase letters, digits and dashes; the same as the folder name. |
 | `name`, `version`, `license` | Required, shown in Settings → Addons. |
 | `permissions` | Optional. See below. Unknown permissions make the addon invalid. |
-| `settings` | Optional. A page shown as a panel in a Settings section, `{ section, entry }`, or a list of them, at most one per section: `rules` (below the pack list), `library` (a Library section) or `integrations` (an Integrations section, for connections to other services). Library and Integrations show only when an addon adds a panel to them. In Library every addon's panel is shown one under another; Integrations shows each panel as a tab named by its optional `label` (at most 40 characters; the addon's name without one), so the panel needs no heading of its own. The addon's `library` page is closed while Settings is open and loads again when it closes. |
+| `settings` | Optional. The addon's panel in a Settings section, `{ section, entry }` (a page), `{ section, groups }` (cards, see Declared settings), `{ section, tabs }` (tabs of cards) or the page over groups or tabs, or a list of them, at most one per section: `rules` (below the pack list), `library` (a Library section) or `integrations` (an Integrations section, for connections to other services). Library and Integrations show only when an addon adds a panel to them. In Library every addon's panel is shown one under another; Integrations shows each panel as a tab named by its optional `label` (at most 40 characters; the addon's name without one), so the panel needs no heading of its own. The addon's `library` page is closed while Settings is open and loads again when it closes. |
 | `characters` | Optional. An item labelled `label` (at most 40 characters) in the Characters screen's **Add character** menu, opening the page `entry` in a dialog. Add character is a menu only when an addon adds an item. The same page opens from **Edit link** on the form of a character linked to the addon. `owns`: the fields of the characters it adds that the addon keeps up to date (see below). |
 | `background` | Optional. A page that runs hidden for as long as the app is open. |
 | `start` | Optional. A page on the Start screen, in a column beside the campaigns (under them in a narrow window). The page sets its own height with `ui.setHeight`; at 0 it's hidden, and the column takes no room until one of its pages is taller than 0. Call `ui.setHeight` once the page has drawn what it shows: until then the frame is 0 tall and out of sight, and the browser doesn't run resize observers in it. From there, `ui.openLibrary` opens the addon's Library tab and `ui.openCampaignScreen` its campaign screen. |
@@ -126,6 +126,7 @@ The app tells a page where it is with a message (not a call, so there's no answe
 - `start` page: `{ tileHeight, tileTop }`, a campaign tile's height and its top measured from the top of the page's column, in pixels (null when there are no campaigns, or when the column is under them in a narrow window), sent again when they change, so the page can line up with the tiles.
 - `world` page: `{ campaign, kind, id, name }`: the campaign, `"npc"` or `"location"`, and the entry's id and name, sent again when another entry opens or the name changes.
 - `campaign` page: `{ campaign, state }`, the campaign shown and the state the page last moved to with `ui.navigate`, as for a `library` page (`?state=` in the address); with `"sidebar": true` also `sidebarHidden`.
+- A custom Settings page (a panel's `entry` or a group's) in a panel with declared fields: `{ settings }`, their values as edited (see Declared settings).
 - `library` page: `{ state }`, the state the page last moved to with `ui.navigate` (a string), or null; with `"sidebar": true` also `sidebarHidden` (true or false), set by the header's button: hide or show the side column when it changes; while a Homebrew form the page opened is beside it (`homebrew.openDraft`), also `homebrew: { kind }`. It's in the address (`?tab=<id>&state=…`), so Back and Forward send it again as a new context; the page stays loaded and shows that state.
 
 A Settings panel stays loaded while the Settings dialog is open (hidden while another section is shown) and closes with it; its work then stops. A `packs.install` already sent still finishes (or changes nothing). Keep work short, or save progress with `storage.set` so it can pick up again.
@@ -140,6 +141,44 @@ The Settings dialog has one **Save** for all its sections; **Close** (or the ✕
 
 Actions with a button of their own (scan, delete, export…) stay actions: they happen when pressed. A panel that never calls `ui.setUnsaved` keeps saving its changes itself, at once.
 
+### Declared settings
+
+Simple settings need no page: list them in the panel's `groups` and the app draws, checks and saves them, with its own controls, as its own settings. `groups` is an ordered list of cards, each titled by its `label` (at most 40 characters, a small uppercase title over the card), under the panel's `entry` page if it has one. A group is either declared, with `fields`, or custom, with an `entry`: the addon's own page in the group's place, under its title; it draws its card with the shared classes (`.settings-card`, `.settings-row`) and saves as any panel (Saving settings). Several custom groups can share a page: give each an `id` (1–64 letters, digits, `-`, `_`), sent in the page's address as `&group=<id>`, to say which part to draw.
+
+Tabs are optional: in place of `groups`, a panel can have `tabs`, 2 or more, shown as underlined tabs over the cards (Left/Right, Home and End move between them; every tab stays loaded, only the chosen one shows). Each tab has a `label` (at most 40 characters) and, like a panel, an untitled `entry` page, `groups`, or both (the page over the groups). Tabs can share a page too: give each an `id`, sent as `&tab=<id>`. The panel's own `entry`, if any, stays above the tabs.
+
+```json
+"settings": { "section": "library", "tabs": [
+  { "label": "General", "entry": "ui/settings.html", "groups": [{ "label": "Start screen", "fields": [{ "id": "startScreen", "type": "switch", "label": "Show Continue reading", "default": true }] }] },
+  { "id": "ai", "label": "AI", "groups": [{ "label": "Tags", "fields": [{ "id": "maxTags", "type": "number", "label": "Max tags per PDF", "min": 1, "max": 20, "default": 5 }] }] }
+] }
+```
+
+```json
+"settings": { "section": "integrations", "label": "Service", "groups": [
+  { "label": "Connection", "fields": [
+    { "id": "apiKey", "type": "secret", "label": "API key", "help": "Under Account → Keys on the service's site." },
+    { "id": "region", "type": "choice", "label": "Region", "options": [{ "value": "eu", "label": "Europe" }, { "value": "us", "label": "US" }], "default": "eu" }
+  ] },
+  { "id": "folders", "label": "Folders", "entry": "ui/settings.html" }
+] }
+```
+
+Each field has an `id` (1–64 letters, digits, `-`, `_`, unique in the addon), a `type`, a `label` (at most 40 characters), and optionally `help` (a line under the label, at most 300 characters) and a `default`:
+
+| `type` | Shown as | Its value |
+| --- | --- | --- |
+| `switch` | a switch | `true` or `false`; `false` without a default |
+| `choice` | `options`, a list of `{ value, label }` (2 or more): side by side for up to 3, a dropdown above | the chosen `value`; the first without a default |
+| `number` | a number field, with optional `min`, `max` and `unit` (shown after it, at most 10 characters) | a number in range; 0 (or the nearest in range) without a default |
+| `text` | a one-line text field; `maxLength` at most 2,000 (the default) | the text |
+| `secret` | a password field; once saved, Replace and Remove. Needs the `secrets` permission. No default. | stored in the system keychain under the field's id: read it with `secrets.get(id)`; never shown again |
+| `button` | a button labelled `label` (`help` beside it). No default. | none: pressing it sends every open page of the addon `{ koldron: 1, event: "settings-button", id }` (the field's id), so a background page can act on it |
+
+A field's changes wait for the dialog's **Save**, with the rest of Settings (no `ui.setUnsaved` or `ui.settingsDone` for them). Save stores them in the addon's data folder (`addon-data/<id>/settings.json`, apart from `storage.*`) and sends every open page of the addon `{ koldron: 1, event: "settings-changed", ids }`: the ids of the fields that changed. Read the values with `settings.get`. A custom page in the same panel also hears them as they're edited, before Save: `{ settings }` in its context, the declared values (no secrets), so a custom part can follow a declared one.
+
+A value saved for a field the addon has since changed (a choice it no longer offers, a number out of its new range) reads as the field's default.
+
 ## The message API
 
 The page sends calls to its parent window, and each one is answered once:
@@ -151,7 +190,7 @@ let next = 0;
 const waiting = new Map();
 addEventListener("message", (event) => {
   if (event.source !== parent || event.data?.koldron !== 1) return;
-  if (event.data.event) return; // context, settings and request events aren't answers
+  if (event.data.event) return; // context, settings, request and settings-changed events aren't answers
   const { id, ok, result, error } = event.data;
   waiting.get(id)?.[ok ? 0 : 1](ok ? result : new Error(error));
   waiting.delete(id);
@@ -198,6 +237,8 @@ function koldron(call, ...args) {
 | `secrets.get` | name | The secret saved under that name, or `null`. Secrets are kept in the system keychain, apart for each addon, never in a file. A name is 1–64 letters, digits, `-`, `_` or `.`. |
 | `secrets.set` | name, the secret (a string of 1–2048 bytes) | `null` |
 | `secrets.delete` | name | `null`, also when there's none. |
+| `settings.get` | | The addon's declared settings (see Declared settings), `{ id: value }`: as saved, else their defaults. Secrets and buttons are left out (`secrets.get` for a secret). |
+| `settings.set` | `{ id: value }` | `null`. Saves declared settings itself, for example to carry over values the addon kept in `storage.*` before declaring them; each must be a value its field takes (no secrets or buttons), or nothing is saved. No `settings-changed` event. |
 | `storage.get` | | What `storage.set` saved last, or `null`. |
 | `storage.set` | any JSON value (at most 10 MB) | `null` |
 | `storage.putFile` | file name, the file as an `ArrayBuffer` (at most 50 MB) | `null`. Keeps it as the addon's own file, replacing one with that name. A name is 1–200 ASCII letters, digits, `.`, `_` and `-`, not starting or ending with `.`; not ending in `.tmp`, and not a Windows device name (`con`, `nul.txt`…). |

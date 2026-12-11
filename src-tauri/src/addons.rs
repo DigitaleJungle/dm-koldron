@@ -4,6 +4,7 @@
 use crate::packs::{safe_path, Invalid};
 use crate::storage::subfolders;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -119,16 +120,135 @@ pub struct MenuPage {
     pub owns: Vec<String>,
 }
 
-/// A page of the addon shown inside a Settings section.
+/// The addon's part of a Settings section: its page (`entry`, one custom group without a title) over its `groups`, or
+/// its `tabs` in place of the groups.
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Panel {
     pub section: String,
     /// The page, relative to the addon folder.
-    pub entry: String,
+    #[serde(default)]
+    pub entry: Option<String>,
     /// Its tab's name in Integrations, which shows each panel as a tab; the addon's name without one.
     #[serde(default)]
     pub label: Option<String>,
+    /// Cards under the page, in order: each one declared (`fields`, drawn by the app) or custom (`entry`, a page).
+    #[serde(default)]
+    pub groups: Vec<Group>,
+    /// Tabs under the page, each with a page and groups of its own; then the panel has no `groups`.
+    #[serde(default)]
+    pub tabs: Vec<SettingsTab>,
+}
+
+/// A tab in an addon's Settings panel, labelled `label`: its page (`entry`, untitled) over its `groups`.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsTab {
+    /// Sent to its page as `?tab=<id>`, so tabs can share one page.
+    #[serde(default)]
+    pub id: Option<String>,
+    pub label: String,
+    #[serde(default)]
+    pub entry: Option<String>,
+    #[serde(default)]
+    pub groups: Vec<Group>,
+}
+
+/// A card in an addon's Settings panel, titled `label`.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Group {
+    /// Sent to a custom group's page as `?group=<id>`, so groups can share one page.
+    #[serde(default)]
+    pub id: Option<String>,
+    pub label: String,
+    #[serde(default)]
+    pub fields: Option<Vec<Field>>,
+    /// A custom group's page, relative to the addon folder.
+    #[serde(default)]
+    pub entry: Option<String>,
+}
+
+/// A setting the app draws and saves for the addon (`addon-data/<id>/settings.json`, a secret in the keychain).
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Field {
+    pub id: String,
+    /// One of `FIELD_TYPES`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub label: String,
+    #[serde(default)]
+    pub help: Option<String>,
+    #[serde(default)]
+    pub default: Option<Value>,
+    /// `choice`'s options.
+    #[serde(default)]
+    pub options: Option<Vec<Choice>>,
+    /// `number`'s range and unit.
+    #[serde(default)]
+    pub min: Option<f64>,
+    #[serde(default)]
+    pub max: Option<f64>,
+    #[serde(default)]
+    pub unit: Option<String>,
+    /// `text`'s longest value, in characters.
+    #[serde(default)]
+    pub max_length: Option<usize>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Choice {
+    pub value: String,
+    pub label: String,
+}
+
+const FIELD_TYPES: [&str; 6] = ["switch", "choice", "number", "text", "secret", "button"];
+/// The longest `text` value when the field sets no `maxLength`, and the most it may set.
+pub const MAX_TEXT: usize = 2000;
+const MAX_HELP: usize = 300;
+
+impl Field {
+    /// Whether `value` is something this field can hold (a secret's and a button's are never stored here).
+    pub fn accepts(&self, value: &Value) -> bool {
+        match self.kind.as_str() {
+            "switch" => value.is_boolean(),
+            "choice" => value.as_str().is_some_and(|v| self.options.iter().flatten().any(|o| o.value == v)),
+            "number" => value.as_f64().is_some_and(|n| self.min.is_none_or(|min| n >= min) && self.max.is_none_or(|max| n <= max)),
+            "text" => value.as_str().is_some_and(|v| v.chars().count() <= self.max_length.unwrap_or(MAX_TEXT)),
+            _ => false,
+        }
+    }
+
+    /// Its value when none is saved: `default`, else off, the first option, `min` (or 0), or empty text.
+    pub fn initial(&self) -> Option<Value> {
+        if let Some(value) = &self.default {
+            return Some(value.clone());
+        }
+        match self.kind.as_str() {
+            "switch" => Some(false.into()),
+            "choice" => self.options.as_ref().and_then(|o| o.first()).map(|o| o.value.clone().into()),
+            // 0, or the nearest number in range
+            "number" => Some(0f64.max(self.min.unwrap_or(f64::MIN)).min(self.max.unwrap_or(f64::MAX)).into()),
+            "text" => Some("".into()),
+            _ => None,
+        }
+    }
+}
+
+impl Panel {
+    /// Its groups, in its tabs too.
+    pub fn all_groups(&self) -> impl Iterator<Item = &Group> {
+        self.groups.iter().chain(self.tabs.iter().flat_map(|t| &t.groups))
+    }
+}
+
+impl Manifest {
+    /// Every declared field, in all its Settings panels.
+    pub fn fields(&self) -> impl Iterator<Item = &Field> {
+        self.settings.iter().flat_map(Panel::all_groups).flat_map(|g| g.fields.iter().flatten())
+    }
 }
 
 /// `settings` as one panel (as addons first wrote it) or a list of them.
@@ -224,9 +344,40 @@ fn check(m: &Manifest, folder: &Path, folder_name: &str) -> Vec<String> {
         } else if m.settings[..i].iter().any(|p| p.section == panel.section) {
             errors.push(format!("settings: more than one panel in \"{}\".", panel.section));
         }
-        check_page("settings", &panel.entry, folder, &mut errors);
+        if let Some(entry) = &panel.entry {
+            check_page("settings", entry, folder, &mut errors);
+        } else if panel.groups.is_empty() && panel.tabs.is_empty() {
+            errors.push(format!("settings: the panel in \"{}\" needs an entry, groups or tabs.", panel.section));
+        }
         if let Some(label) = &panel.label {
             check_label("settings", label, &mut errors);
+        }
+        if !panel.tabs.is_empty() && (panel.tabs.len() < 2 || !panel.groups.is_empty()) {
+            errors.push(format!("settings: the panel in \"{}\" needs 2 or more tabs, and then no groups of its own.", panel.section));
+        }
+        for tab in &panel.tabs {
+            check_label("settings: a tab", &tab.label, &mut errors);
+            if tab.id.as_deref().is_some_and(|id| !plain_id(id)) {
+                errors.push(format!("settings: the tab id \"{}\" must be 1–64 letters, digits, '-' or '_'.", tab.id.as_deref().unwrap_or_default()));
+            }
+            match &tab.entry {
+                Some(entry) => check_page("settings", entry, folder, &mut errors),
+                None if tab.groups.is_empty() => errors.push(format!("settings: the tab \"{}\" needs an entry or groups.", tab.label)),
+                None => {}
+            }
+        }
+        for group in panel.all_groups() {
+            check_group(m, group, folder, &mut errors);
+        }
+    }
+    let groups: Vec<&str> = m.settings.iter().flat_map(Panel::all_groups).filter_map(|g| g.id.as_deref()).collect();
+    let tabs: Vec<&str> = m.settings.iter().flat_map(|p| &p.tabs).filter_map(|t| t.id.as_deref()).collect();
+    let fields: Vec<&str> = m.fields().map(|f| f.id.as_str()).collect();
+    for (what, ids) in [("group", &groups), ("tab", &tabs), ("field", &fields)] {
+        for (i, id) in ids.iter().enumerate() {
+            if ids[..i].contains(id) {
+                errors.push(format!("settings: more than one {what} \"{id}\"."));
+            }
         }
     }
     if let Some(page) = &m.characters {
@@ -284,6 +435,67 @@ pub fn github_repo(url: &str) -> Option<String> {
     let name = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
     let (owner, repo) = path.split_once('/')?;
     (name(owner) && name(repo) && owner != "." && repo != "." && owner != ".." && repo != "..").then(|| format!("{owner}/{repo}"))
+}
+
+/// A group is declared (`fields`) or custom (`entry`); each field's properties fit its type.
+fn check_group(m: &Manifest, group: &Group, folder: &Path, errors: &mut Vec<String>) {
+    check_label("settings: a group", &group.label, errors);
+    if group.id.as_deref().is_some_and(|id| !plain_id(id)) {
+        errors.push(format!("settings: the group id \"{}\" must be 1–64 letters, digits, '-' or '_'.", group.id.as_deref().unwrap_or_default()));
+    }
+    match (&group.fields, &group.entry) {
+        (Some(fields), None) if !fields.is_empty() => fields.iter().for_each(|f| check_field(m, f, errors)),
+        (None, Some(entry)) => check_page("settings", entry, folder, errors),
+        _ => errors.push(format!("settings: the group \"{}\" needs either fields or an entry.", group.label)),
+    }
+}
+
+fn check_field(m: &Manifest, f: &Field, errors: &mut Vec<String>) {
+    let mut bad = |problem: &str| errors.push(format!("settings: the field \"{}\" {problem}", f.id));
+    if !plain_id(&f.id) {
+        bad("needs an id of 1–64 letters, digits, '-' or '_'.");
+    }
+    if !FIELD_TYPES.contains(&f.kind.as_str()) {
+        bad(&format!("has an unknown type \"{}\".", f.kind));
+        return;
+    }
+    let label = f.label.trim().chars().count();
+    if label == 0 || label > MAX_LABEL {
+        bad(&format!("needs a label of 1 to {MAX_LABEL} characters."));
+    }
+    if f.help.as_ref().is_some_and(|h| h.trim().is_empty() || h.chars().count() > MAX_HELP) {
+        bad(&format!("needs help of 1 to {MAX_HELP} characters."));
+    }
+    let is = |kind: &str| f.kind == kind;
+    if f.options.is_some() != is("choice") || ((f.min.is_some() || f.max.is_some() || f.unit.is_some()) && !is("number")) || (f.max_length.is_some() && !is("text")) {
+        bad(&format!("has a property a {} field doesn't take.", f.kind));
+    }
+    if let Some(options) = &f.options {
+        let values: Vec<&str> = options.iter().map(|o| o.value.as_str()).collect();
+        let labels_ok = options.iter().all(|o| (1..=MAX_LABEL).contains(&o.label.trim().chars().count()));
+        if options.len() < 2 || values.iter().enumerate().any(|(i, v)| v.is_empty() || values[..i].contains(v)) || !labels_ok {
+            bad(&format!("needs 2 or more options, each with its own value and a label of 1 to {MAX_LABEL} characters."));
+        }
+    }
+    if f.min.zip(f.max).is_some_and(|(min, max)| min > max) || f.unit.as_ref().is_some_and(|u| u.trim().is_empty() || u.chars().count() > 10) {
+        bad("needs min at most max, and a unit of 1 to 10 characters.");
+    }
+    if f.max_length.is_some_and(|n| n == 0 || n > MAX_TEXT) {
+        bad(&format!("needs a maxLength of 1 to {MAX_TEXT}."));
+    }
+    match &f.default {
+        Some(_) if is("secret") || is("button") => bad(&format!("can't have a default: it's a {}.", f.kind)),
+        Some(value) if !f.accepts(value) => bad("has a default its type doesn't take."),
+        _ => {}
+    }
+    if is("secret") && !m.permissions.iter().any(|p| p == "secrets") {
+        bad("is a secret: the addon needs the \"secrets\" permission.");
+    }
+}
+
+/// A field or group id: 1–64 ASCII letters, digits, `-` and `_` (a secret field's id is its secret's name).
+fn plain_id(id: &str) -> bool {
+    (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 /// `icon` must be a Tabler icon's name (e.g. `map-2`) or a small .svg file inside the addon folder.
@@ -429,6 +641,64 @@ mod tests {
             let (_, invalid) = load_dir(&dir).unwrap();
             assert!(invalid[0].errors.iter().any(|e| e.contains(error)), "{icon}: {:?}", invalid[0].errors);
         }
+    }
+
+    #[test]
+    fn declared_settings_groups_are_checked() {
+        let dir = temp_dir("groups");
+        let mut m = manifest("importer");
+        let switch = serde_json::json!({ "id": "on", "type": "switch", "label": "On", "default": true });
+        m["settings"] = serde_json::json!([{ "section": "library", "groups": [
+            { "label": "General", "fields": [switch, { "id": "size", "type": "number", "label": "Size", "min": 0, "max": 100, "unit": "MB" }] },
+            { "id": "folders", "label": "Folders", "entry": "ui/settings.html" }
+        ] }]);
+        write_addon(&dir, "importer", m.clone());
+        let (addons, invalid) = load_dir(&dir).unwrap();
+        assert!(invalid.is_empty(), "{invalid:?}");
+        assert_eq!(addons[0].manifest.fields().count(), 2);
+
+        m["permissions"] = serde_json::json!([]);
+        m["settings"] = serde_json::json!([{ "section": "library", "groups": [
+            { "label": "", "fields": [] },
+            { "id": "a b", "label": "Both", "entry": "ui/settings.html", "fields": [switch] },
+            { "label": "Fields", "fields": [
+                switch, { "id": "on", "type": "slider", "label": "On" },
+                { "id": "c", "type": "choice", "label": "C", "options": [{ "value": "x", "label": "X" }] },
+                { "id": "n", "type": "number", "label": "N", "min": 5, "max": 1, "maxLength": 3 },
+                { "id": "t", "type": "text", "label": "T", "maxLength": 3, "default": "long" },
+                { "id": "k", "type": "secret", "label": "K", "default": "x" }
+            ] }
+        ] }, { "section": "rules" }]);
+        write_addon(&dir, "importer", m);
+        let (_, invalid) = load_dir(&dir).unwrap();
+        // empty group label and no fields, bad id and fields with entry, "on" twice more, an unknown type, one option,
+        // maxLength on a number and min over max, a default too long, a secret's default and its missing permission,
+        // a panel with neither entry nor groups
+        assert_eq!(invalid[0].errors.len(), 14, "{:?}", invalid[0].errors);
+    }
+
+    #[test]
+    fn settings_tabs_hold_groups_and_are_checked() {
+        let dir = temp_dir("tabs");
+        let mut m = manifest("importer");
+        let switch = |id: &str| serde_json::json!({ "id": id, "type": "switch", "label": "On" });
+        m["settings"] = serde_json::json!([{ "section": "library", "tabs": [
+            { "label": "General", "entry": "ui/settings.html", "groups": [{ "label": "Start", "fields": [switch("a")] }] },
+            { "id": "ai", "label": "AI", "groups": [{ "label": "Tags", "fields": [switch("b")] }] }
+        ] }]);
+        write_addon(&dir, "importer", m.clone());
+        let (addons, invalid) = load_dir(&dir).unwrap();
+        assert!(invalid.is_empty(), "{invalid:?}");
+        assert_eq!(addons[0].manifest.fields().count(), 2);
+
+        m["settings"] = serde_json::json!([{ "section": "library", "groups": [{ "label": "G", "fields": [switch("a")] }], "tabs": [
+            { "id": "x", "label": "" },
+            { "id": "x", "label": "Two", "entry": "ui/missing.html", "groups": [{ "label": "G", "fields": [switch("a")] }] }
+        ] }, { "section": "rules", "tabs": [{ "label": "Only", "entry": "ui/settings.html" }] }]);
+        write_addon(&dir, "importer", m);
+        let (_, invalid) = load_dir(&dir).unwrap();
+        // tabs beside groups, an empty tab label, a tab with nothing, a missing page, a single tab, "x" twice, "a" twice
+        assert_eq!(invalid[0].errors.len(), 7, "{:?}", invalid[0].errors);
     }
 
     #[test]

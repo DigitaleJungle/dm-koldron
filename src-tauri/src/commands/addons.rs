@@ -686,25 +686,107 @@ pub async fn addon_secret_get(app: AppHandle, addon: String, name: String) -> Re
 /// `secrets.set`
 #[tauri::command]
 pub async fn addon_secret_set(app: AppHandle, addon: String, name: String, value: String) -> Result<(), StorageError> {
-    blocking(move || {
-        if value.is_empty() || value.len() > MAX_SECRET {
-            return Err(StorageError::Invalid(format!("A secret is 1–{MAX_SECRET} bytes.")));
-        }
-        secret(&app, &addon, &name)?.set_password(&value).map_err(|e| keychain_error(&e))?;
-        note_secret(&data_dir(&app)?, &addon, &name, true)
-    })
-    .await
+    blocking(move || put_secret(&app, &addon, &name, Some(&value))).await
 }
 
 /// `secrets.delete`: also when there's none.
 #[tauri::command]
 pub async fn addon_secret_delete(app: AppHandle, addon: String, name: String) -> Result<(), StorageError> {
-    blocking(move || {
-        match secret(&app, &addon, &name)?.delete_credential() {
+    blocking(move || put_secret(&app, &addon, &name, None)).await
+}
+
+/// Keeps (or with `None` deletes, also when there's none) the addon's secret `name`.
+fn put_secret(app: &AppHandle, addon: &str, name: &str, value: Option<&str>) -> Result<(), StorageError> {
+    let entry = secret(app, addon, name)?;
+    match value {
+        Some(v) if v.is_empty() || v.len() > MAX_SECRET => return Err(StorageError::Invalid(format!("A secret is 1–{MAX_SECRET} bytes."))),
+        Some(v) => entry.set_password(v).map_err(|e| keychain_error(&e))?,
+        None => match entry.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => {}
             Err(e) => return Err(keychain_error(&e)),
+        },
+    }
+    note_secret(&data_dir(app)?, addon, name, value.is_some())
+}
+
+// --- Declared settings (a Settings panel's `groups` with `fields`) ----------------------------------------------------
+
+fn settings_file(data: &Path, addon: &str) -> PathBuf {
+    data.join("addon-data").join(addon).join("settings.json")
+}
+
+/// The saved values of the addon's declared fields, as stored (fields since removed or changed included).
+fn saved_settings(data: &Path, addon: &str) -> Result<serde_json::Map<String, Value>, StorageError> {
+    match fs::read_to_string(settings_file(data, addon)) {
+        Ok(text) => match serde_json::from_str(&text) {
+            Ok(Value::Object(map)) => Ok(map),
+            Ok(_) => Err(StorageError::Corrupt("settings.json isn't an object.".into())),
+            Err(e) => Err(StorageError::Corrupt(e.to_string())),
+        },
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(serde_json::Map::new()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Every declared field's value (not secrets' or buttons'): as saved, else its default. A saved value the field no
+/// longer takes (the addon changed it) counts as not saved.
+fn settings_values(data: &Path, m: &Manifest) -> Result<serde_json::Map<String, Value>, StorageError> {
+    let saved = saved_settings(data, &m.id)?;
+    Ok(m.fields().filter_map(|f| Some((f.id.clone(), saved.get(&f.id).filter(|v| f.accepts(v)).cloned().or_else(|| f.initial())?))).collect())
+}
+
+/// Saves changed values of declared fields over what's saved, atomically. Checked first, all of them: a value no
+/// field of the addon takes saves nothing.
+fn save_settings(data: &Path, m: &Manifest, values: serde_json::Map<String, Value>) -> Result<(), StorageError> {
+    for (id, value) in &values {
+        if !m.fields().any(|f| &f.id == id && f.accepts(value)) {
+            return Err(StorageError::Invalid(format!("{} has no setting \"{id}\" that takes {value}.", m.name)));
         }
-        note_secret(&data_dir(&app)?, &addon, &name, false)
+    }
+    let mut saved = saved_settings(data, &m.id).unwrap_or_default(); // a corrupt file is replaced
+    saved.extend(values);
+    let file = settings_file(data, &m.id);
+    fs::create_dir_all(file.parent().expect("has a folder"))?;
+    write_atomic(&file, &Value::Object(saved).to_string())
+}
+
+/// `settings.get`: the addon's declared settings, defaults filled in; secrets left out (`secrets.get`).
+#[tauri::command]
+pub async fn addon_settings_get(app: AppHandle, addon: String) -> Result<serde_json::Map<String, Value>, StorageError> {
+    blocking(move || settings_values(&data_dir(&app)?, &self::addon(&app, &addon)?.manifest)).await
+}
+
+/// For Settings: the ids of the addon's declared secret fields that have a secret saved. Never the secrets.
+#[tauri::command]
+pub async fn addon_settings_secrets(app: AppHandle, addon: String) -> Result<Vec<String>, StorageError> {
+    blocking(move || {
+        let fields = self::addon(&app, &addon)?.manifest.fields().filter(|f| f.kind == "secret");
+        let mut saved = Vec::new();
+        for f in fields {
+            match secret(&app, &addon, &f.id)?.get_password() {
+                Ok(_) => saved.push(f.id.clone()),
+                Err(keyring::Error::NoEntry) => {}
+                Err(e) => return Err(keychain_error(&e)),
+            }
+        }
+        Ok(saved)
+    })
+    .await
+}
+
+/// Settings' Save for an addon's declared fields: `values` for the changed ones, `secrets` for its changed secret
+/// fields (a new secret, or null to remove it). Secrets first, then the values.
+#[tauri::command]
+pub async fn addon_settings_save(app: AppHandle, addon: String, values: serde_json::Map<String, Value>, secrets: BTreeMap<String, Option<String>>) -> Result<(), StorageError> {
+    blocking(move || {
+        let m = &self::addon(&app, &addon)?.manifest;
+        if let Some(id) = secrets.keys().find(|id| !m.fields().any(|f| &f.id == *id && f.kind == "secret")) {
+            return Err(StorageError::Invalid(format!("{} has no secret setting \"{id}\".", m.name)));
+        }
+        for (id, value) in &secrets {
+            put_secret(&app, &addon, id, value.as_deref())?;
+        }
+        if values.is_empty() { Ok(()) } else { save_settings(&data_dir(&app)?, m, values) }
     })
     .await
 }
@@ -2069,6 +2151,32 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn declared_settings_fill_defaults_and_save_only_what_their_fields_take() {
+        let data = temp_dir("declared-settings");
+        let m: Manifest = serde_json::from_value(serde_json::json!({
+            "api": 1, "id": "lore", "name": "Lore", "version": "1.0.0", "license": "MIT", "permissions": ["secrets"],
+            "settings": { "section": "integrations", "groups": [{ "label": "Connection", "fields": [
+                { "id": "on", "type": "switch", "label": "On" },
+                { "id": "mode", "type": "choice", "label": "Mode", "options": [{ "value": "a", "label": "A" }, { "value": "b", "label": "B" }], "default": "b" },
+                { "id": "limit", "type": "number", "label": "Limit", "min": 1, "max": 10 },
+                { "id": "key", "type": "secret", "label": "Key" },
+                { "id": "test", "type": "button", "label": "Test" }
+            ] }] }
+        }))
+        .unwrap();
+        let values = settings_values(&data, &m).unwrap();
+        assert_eq!(Value::Object(values), serde_json::json!({ "on": false, "mode": "b", "limit": 1.0 }));
+        save_settings(&data, &m, serde_json::json!({ "on": true, "limit": 7 }).as_object().unwrap().clone()).unwrap();
+        for bad in [r#"{ "limit": 11 }"#, r#"{ "mode": "c" }"#, r#"{ "key": "x" }"#, r#"{ "test": true }"#, r#"{ "other": 1, "on": false }"#] {
+            assert!(save_settings(&data, &m, serde_json::from_str(bad).unwrap()).is_err(), "{bad}");
+        }
+        assert_eq!(Value::Object(settings_values(&data, &m).unwrap()), serde_json::json!({ "on": true, "mode": "b", "limit": 7 }));
+        // A value the field no longer takes counts as not saved.
+        fs::write(settings_file(&data, "lore"), r#"{ "on": "yes", "limit": 7, "gone": 1 }"#).unwrap();
+        assert_eq!(settings_values(&data, &m).unwrap()["on"], false);
     }
 
     #[test]

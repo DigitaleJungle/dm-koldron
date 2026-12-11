@@ -50,3 +50,18 @@ export function respond(addon: string, id: number, result: unknown, error: strin
   if (error === null) w.done(result);
   else w.failed(new Error(error));
 }
+
+/** Every open page of each addon, once loaded: for events to the whole addon (`settings-changed`, `settings-button`). */
+const frames = new Map<string, Set<(event: object) => void>>();
+
+/** A page of `addon` loaded; the returned function is called when it closes. */
+export function registerFrame(addon: string, post: (event: object) => void): () => void {
+  const set = frames.get(addon) ?? new Set();
+  frames.set(addon, set.add(post));
+  return () => void set.delete(post);
+}
+
+/** Posts `event` to every open page of `addon`. */
+export function sendToAddon(addon: string, event: object): void {
+  for (const post of frames.get(addon) ?? []) post({ koldron: 1, ...event });
+}

@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.2.5] - 2026-12-11
+
+### Added
+
+- Addons can declare simple settings (switches, choices, numbers, text, secrets and buttons) that Settings draws, checks and saves with its own Save, in titled cards or tabs of cards
+- Addon API: settings.get and settings.set, and settings-changed and settings-button events to every open page of the addon
+
+### Changed
+
+- Integrations' tabs and an addon's own Settings tabs share one tab bar
+
 ## [1.2.4] - 2026-12-11
 
 ### Added

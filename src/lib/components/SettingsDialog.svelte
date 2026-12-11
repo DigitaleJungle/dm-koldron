@@ -19,7 +19,8 @@
   import AboutSettings from "$lib/components/AboutSettings.svelte";
   import AddonSettings from "$lib/components/AddonSettings.svelte";
   import RulesSettings from "$lib/components/RulesSettings.svelte";
-  import AddonFrame from "$lib/components/AddonFrame.svelte";
+  import AddonPanel from "$lib/components/AddonPanel.svelte";
+  import SettingsTabs from "$lib/components/SettingsTabs.svelte";
   import { addons, loadAddons } from "$lib/stores/addons.svelte";
   import { panelIn } from "$lib/api/addons";
   import { libraryTabList, libraryTabs, loadLibraryTabs, setLibraryTabs } from "$lib/stores/libraryTabs.svelte";
@@ -55,21 +56,10 @@
 
   // Integrations shows each addon's panel as a tab, named by the panel's label (else the addon's name).
   const integrationTabs = $derived(
-    integrationPanels.map((a) => ({ addon: a, label: a.settings.find((p) => p.section === "integrations")?.label ?? a.name })),
+    integrationPanels.map((a) => ({ addon: a, label: panelIn(a, "integrations")?.label ?? a.name })),
   );
   let integration = $state<string | null>(null);
   const currentIntegration = $derived(integrationTabs.some((tab) => tab.addon.id === integration) ? integration : (integrationTabs[0]?.addon.id ?? null));
-
-  // Horizontal tabs: Left/Right (and Home/End) move between them; only the selected one is in the Tab order.
-  function onIntegrationKeydown(event: KeyboardEvent) {
-    const n = integrationTabs.length;
-    const at = integrationTabs.findIndex((tab) => tab.addon.id === currentIntegration);
-    const to = { ArrowRight: (at + 1) % n, ArrowLeft: (at - 1 + n) % n, Home: 0, End: n - 1 }[event.key];
-    if (to === undefined) return;
-    event.preventDefault();
-    integration = integrationTabs[to].addon.id;
-    document.getElementById(`integration-tab-${integration}`)?.focus();
-  }
 
   // Vertical tabs: Up/Down (and Home/End) move between sections; only the selected tab is in the Tab order.
   function onTabKeydown(event: KeyboardEvent) {
@@ -274,31 +264,23 @@
       {#if libraryPanels.length}
         <div id="settings-panel-library" class="panel" role="tabpanel" aria-labelledby="settings-tab-library" hidden={active !== "library"}>
           {#each libraryPanels as addon (addon.id)}
-            <AddonFrame {addon} entry={panelIn(addon, "library")!} panel="library" />
+            <AddonPanel {addon} section="library" />
           {/each}
         </div>
       {/if}
       {#if integrationPanels.length}
         <div id="settings-panel-integrations" class="panel" role="tabpanel" aria-labelledby="settings-tab-integrations" hidden={active !== "integrations"}>
-          <div class="integration-tabs" role="tablist" aria-label={t.integrations.tabs}>
-            {#each integrationTabs as tab (tab.addon.id)}
-              <button
-                id="integration-tab-{tab.addon.id}"
-                role="tab"
-                aria-selected={currentIntegration === tab.addon.id}
-                aria-controls="integration-panel-{tab.addon.id}"
-                tabindex={currentIntegration === tab.addon.id ? 0 : -1}
-                onclick={() => (integration = tab.addon.id)}
-                onkeydown={onIntegrationKeydown}
-              >
-                {tab.label}
-              </button>
-            {/each}
-          </div>
+          <SettingsTabs
+            label={t.integrations.tabs}
+            prefix="integration"
+            tabs={integrationTabs.map((tab) => ({ id: tab.addon.id, label: tab.label }))}
+            current={currentIntegration}
+            onselect={(id) => (integration = id)}
+          />
           <!-- Every tab's panel stays loaded (only the chosen one shows), so changes not saved yet survive switching. -->
           {#each integrationTabs as tab (tab.addon.id)}
             <div id="integration-panel-{tab.addon.id}" role="tabpanel" aria-labelledby="integration-tab-{tab.addon.id}" hidden={currentIntegration !== tab.addon.id}>
-              <AddonFrame addon={tab.addon} entry={panelIn(tab.addon, "integrations")!} panel="integrations" />
+              <AddonPanel addon={tab.addon} section="integrations" />
             </div>
           {/each}
         </div>
@@ -404,34 +386,6 @@
 
   #settings-panel-integrations {
     gap: var(--space-5);
-  }
-
-  /* Integrations' tabs, one per addon panel: underlined, over the panel. */
-  .integration-tabs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-6);
-    border-bottom: var(--border-width) solid var(--color-border);
-  }
-
-  .integration-tabs button {
-    margin-bottom: calc(-1 * var(--border-width));
-    padding: var(--space-2) var(--space-1);
-    border: none;
-    border-bottom: var(--border-width-thick) solid transparent;
-    background: none;
-    color: var(--color-text-muted);
-    cursor: pointer;
-  }
-
-  .integration-tabs button:hover {
-    color: var(--color-text);
-  }
-
-  .integration-tabs button[aria-selected="true"] {
-    border-bottom-color: var(--color-accent);
-    color: var(--color-text);
-    font-weight: var(--weight-bold);
   }
 
   [role="tabpanel"][hidden] {

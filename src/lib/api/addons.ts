@@ -9,8 +9,8 @@ export type AddonSummary = {
   name: string;
   version: string;
   license: string;
-  /** Its pages in Settings sections, at most one per section; `label`: its tab's name in Integrations. */
-  settings: { section: string; entry: string; label: string | null }[];
+  /** Its parts of Settings sections, at most one per section; `label`: its tab's name in Integrations. */
+  settings: SettingsPanel[];
   /** An item in the Characters screen's Add character menu, opening `entry` in a dialog; `owns`: the fields of the
    * characters it adds that it keeps up to date (the app can't change those while the addon is loaded). */
   characters: { label: string; entry: string; owns: string[] } | null;
@@ -49,8 +49,27 @@ export type AddonSummary = {
   removed: boolean;
 };
 
-/** The page an addon shows in a Settings section, if it has one there. */
-export const panelIn = (addon: AddonSummary, section: string) => addon.settings.find((p) => p.section === section)?.entry;
+/** Mirrors `Panel` in src-tauri/src/addons.rs: an addon's part of a Settings section, its page (`entry`, untitled)
+ *  over its `groups`, or over its `tabs` (each with a page, told `?tab=<id>`, and groups of its own). */
+export type SettingsPanel = { section: string; entry: string | null; label: string | null; groups: SettingsGroup[]; tabs: SettingsTab[] };
+export type SettingsTab = { id: string | null; label: string; entry: string | null; groups: SettingsGroup[] };
+/** A titled card: declared (`fields`, drawn by the app) or custom (`entry`, the addon's page, told `?group=<id>`). */
+export type SettingsGroup = { id: string | null; label: string; fields: SettingsField[] | null; entry: string | null };
+/** Mirrors `Field`. */
+export type SettingsField = {
+  id: string;
+  type: "switch" | "choice" | "number" | "text" | "secret" | "button";
+  label: string;
+  help: string | null;
+  options: { value: string; label: string }[] | null;
+  min: number | null;
+  max: number | null;
+  unit: string | null;
+  maxLength: number | null;
+};
+
+/** The addon's part of a Settings section, if it has one there. */
+export const panelIn = (addon: AddonSummary, section: string) => addon.settings.find((p) => p.section === section);
 
 /** Mirrors `NewPack` in src-tauri/src/packs.rs: the manifest, and each data file by its path. */
 export type NewPack = { manifest: unknown; files: Record<string, unknown>; images?: unknown; license?: string };
@@ -170,6 +189,21 @@ export function addonSaveCharacter(addon: string, campaign: string, character: C
 
 export function addonSetCharacterPicture(addon: string, campaign: string, id: string, bytes: Uint8Array): Promise<Character> {
   return invoke("addon_set_character_picture", { addon, campaign, id, bytes: Array.from(bytes) });
+}
+
+/** `settings.get`: the addon's declared settings, defaults filled in, secrets left out. */
+export function addonSettingsGet(addon: string): Promise<Record<string, unknown>> {
+  return invoke("addon_settings_get", { addon });
+}
+
+/** The addon's declared secret fields that have a secret saved (never the secrets). */
+export function addonSettingsSecrets(addon: string): Promise<string[]> {
+  return invoke("addon_settings_secrets", { addon });
+}
+
+/** Saves changed declared settings: `values` by field id, `secrets` a new secret or null to remove it. */
+export function addonSettingsSave(addon: string, values: Record<string, unknown>, secrets: Record<string, string | null>): Promise<void> {
+  return invoke("addon_settings_save", { addon, values, secrets });
 }
 
 export function addonStorageGet(addon: string): Promise<unknown> {

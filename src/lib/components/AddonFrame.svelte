@@ -7,7 +7,7 @@
   import { clearProgressOf, packProgress } from "$lib/stores/packProgress.svelte";
   import { registerPanel, unsavedPanels } from "$lib/stores/settingsPanels.svelte";
   import { strings } from "$lib/strings";
-  import { registerBackground } from "$lib/stores/addonRequests";
+  import { registerBackground, registerFrame } from "$lib/stores/addonRequests";
   import { answer, isCall } from "./addonBridge";
 
   // One page of an addon, in a sandboxed frame: scripts run, but with an opaque origin, so it can't reach this window,
@@ -29,6 +29,8 @@
     onworldpicture,
     onheight,
     besideHomebrew = false,
+    group,
+    tab,
   }: {
     addon: AddonSummary;
     entry: string;
@@ -55,6 +57,10 @@
     onheight?: (px: number) => void;
     /** Only the addon's Library tab page: `homebrew.openDraft` opens the form beside it. */
     besideHomebrew?: boolean;
+    /** A custom Settings group's id, sent as `?group=`: which part of a shared page to draw. */
+    group?: string | null;
+    /** An addon Settings tab's id, sent as `?tab=`: which tab of a shared page to draw. */
+    tab?: string | null;
   } = $props();
   let frame: HTMLIFrameElement | undefined = $state();
   // This frame's `packs.setProgress` rows, cleared when it closes (its work stops with it).
@@ -97,6 +103,11 @@
   // A background page takes other addons' requests (`addons.request`) once it has loaded.
   $effect(() => {
     if (hidden && loaded && frame) return registerBackground(addon.id, (event) => frame?.contentWindow?.postMessage(event, "*"));
+  });
+
+  // Events to the whole addon (its settings saved, a settings button pressed) reach every page of it.
+  $effect(() => {
+    if (loaded && frame) return registerFrame(addon.id, (event) => frame?.contentWindow?.postMessage(event, "*"));
   });
 
   $effect(() => {
@@ -177,7 +188,7 @@
 
 <iframe
   bind:this={frame}
-  src="{addonUrl(addon.id, entry)}?theme={theme()}&motion={motion()}"
+  src="{addonUrl(addon.id, entry)}?theme={theme()}&motion={motion()}{group ? `&group=${encodeURIComponent(group)}` : ''}{tab ? `&tab=${encodeURIComponent(tab)}` : ''}"
   title={addon.name}
   sandbox="allow-scripts allow-forms"
   class:hidden

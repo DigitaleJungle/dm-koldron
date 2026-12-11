@@ -43,6 +43,8 @@ import {
   addonRemovePack,
   addonSaveCharacter,
   addonSetCharacterPicture,
+  addonSettingsGet,
+  addonSettingsSave,
   addonStorageGet,
   addonStorageSet,
   type NewPack,
@@ -288,6 +290,14 @@ export async function answer(addon: string, call: string, args: unknown[], host:
       const saved = await addonSetCharacterPicture(addon, String(args[0]), String(args[1]), bytes);
       host.charactersChanged();
       return saved;
+    }
+    case "settings.get":
+      return addonSettingsGet(addon);
+    case "settings.set": {
+      const values = args[0];
+      if (typeof values !== "object" || values === null || Array.isArray(values)) throw new Error("settings.set needs the values as an object.");
+      await addonSettingsSave(addon, values as Record<string, unknown>, {});
+      return null;
     }
     case "storage.get":
       return addonStorageGet(addon);

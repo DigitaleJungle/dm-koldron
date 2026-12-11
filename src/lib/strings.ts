@@ -78,6 +78,20 @@ export const strings = {
     close: "Close",
     notice: (addon: string, message: string) => `${addon}: ${message}`,
     noAnswer: (addon: string) => `${addon} didn't answer, so its settings may not be saved.`,
+    settings: {
+      loadError: (reason: string) => `Couldn't load these settings. ${reason}`,
+      secretSaved: "Saved in the system keychain",
+      secretRemoved: "Removed when you save",
+      replace: "Replace",
+      remove: "Remove",
+      undo: "Undo",
+      cancel: "Cancel",
+      replaceNamed: (label: string) => `Replace ${label}`,
+      removeNamed: (label: string) => `Remove ${label}`,
+      keepNamed: (label: string) => `Keep ${label}`,
+      invalidNumber: (label: string, min: string | null, max: string | null) =>
+        `${label} must be a number${min && max ? ` from ${min} to ${max}` : min ? ` of at least ${min}` : max ? ` of at most ${max}` : ""}.`,
+    },
   },
   characters: {
     title: "Characters",

@@ -3,7 +3,7 @@
   import { cancelImageDownload, deleteImages, listPackImages, type PackImages } from "$lib/api/images";
   import { listAddons, panelIn, type AddonSummary } from "$lib/api/addons";
   import { checkSrdUpdate, listPacks, removePack, updateSrd, type PackSummary } from "$lib/api/packs";
-  import AddonFrame from "$lib/components/AddonFrame.svelte";
+  import AddonPanel from "$lib/components/AddonPanel.svelte";
   import { getSettings, setSettings } from "$lib/api/settings";
   import { errorMessage } from "$lib/api/storage";
   import Switch from "$lib/components/Switch.svelte";
@@ -319,7 +319,7 @@
 {#if panels.length}
   <div class="panels">
     {#each panels as addon (addon.id)}
-      <AddonFrame {addon} entry={panelIn(addon, "rules")!} panel="rules" onpackschange={packsChanged} />
+      <AddonPanel {addon} section="rules" onpackschange={packsChanged} />
     {/each}
   </div>
 {/if}

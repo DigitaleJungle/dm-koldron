@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.2.6] - 2026-12-11
+
+### Added
+
+- ADDON-DEVELOPMENT.md: a guide for addon developers, in Simplified Technical English: the required files and every manifest field, an overview of all hooks (contribution points, events, calls, permissions), and a complete example addon.
+
 ## [1.2.5] - 2026-12-11
 
 ### Added

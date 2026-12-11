@@ -676,7 +676,7 @@ dependencies = [
 
 [[package]]
 name = "dm-koldron"
-version = "1.2.5"
+version = "1.2.6"
 dependencies = [
  "image",
  "keyring",

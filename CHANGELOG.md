@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.2.7] - 2026-12-11
+
+### Added
+
+- Addons can state the oldest app version they run on (`minApp`); an older app refuses to load or install them and says which version they need.
+
 ## [1.2.6] - 2026-12-11
 
 ### Added

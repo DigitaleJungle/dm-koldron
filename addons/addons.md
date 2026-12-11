@@ -57,6 +57,7 @@ File names: plain ASCII, no spaces.
 | Field | |
 |---|---|
 | `api` | The addon API version it's written for. This app speaks `1`; an addon for another version isn't loaded. |
+| `minApp` | Optional. The oldest Koldron version it runs on, three numbers (`1.2.0`, a [SemVer](https://semver.org) version without pre-release or build parts). An older app doesn't load or install it, and Settings → Addons says which version it needs. Apps from before this field refuse a manifest with it (an unknown field makes it invalid), so it holds there too. |
 | `id` | Lowercase letters, digits and dashes; the same as the folder name. |
 | `name`, `version`, `license` | Required, shown in Settings → Addons. |
 | `permissions` | Optional. See below. Unknown permissions make the addon invalid. |

@@ -24,6 +24,8 @@ const MAX_ICON_BYTES: u64 = 16 * 1024;
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Manifest {
     pub api: u32,
+    /// The oldest Koldron it runs on, a SemVer version (`1.2.0`): an older app refuses to load or install it.
+    pub min_app: Option<String>,
     pub id: String,
     pub name: String,
     pub version: String,
@@ -319,6 +321,13 @@ fn check(m: &Manifest, folder: &Path, folder_name: &str) -> Vec<String> {
     if m.api != API {
         errors.push(format!("Addon API {} isn't supported; this app speaks API {API}.", m.api));
     }
+    if let Some(min) = &m.min_app {
+        match version_of(min) {
+            None => errors.push(format!("minApp: \"{min}\" must be three numbers, like 1.2.0.")),
+            Some(v) if v > app_version() => errors.push(format!("Needs Koldron {min} or newer; this is {}.", env!("CARGO_PKG_VERSION"))),
+            Some(_) => {}
+        }
+    }
     if m.id != folder_name {
         errors.push(format!("id \"{}\" must be the folder name, \"{folder_name}\".", m.id));
     }
@@ -427,6 +436,11 @@ fn check(m: &Manifest, folder: &Path, folder_name: &str) -> Vec<String> {
 pub fn version_of(v: &str) -> Option<[u64; 3]> {
     let parts = v.trim().trim_start_matches('v').split('.').map(|p| p.bytes().all(|b| b.is_ascii_digit()).then(|| p.parse().ok()).flatten());
     parts.collect::<Option<Vec<u64>>>()?.try_into().ok()
+}
+
+/// This app's version (Cargo.toml's, kept equal to package.json's and tauri.conf.json's).
+fn app_version() -> [u64; 3] {
+    version_of(env!("CARGO_PKG_VERSION")).expect("the app's version is three numbers")
 }
 
 /// `https://github.com/<owner>/<repo>` (a trailing slash allowed) → "owner/repo"; `None` for anything else.
@@ -614,6 +628,22 @@ mod tests {
         // field, background page, start page, preview page, library label and page, home label and page, campaign page
         // and icon, world label, page and icon
         assert_eq!(invalid[0].errors.len(), 27, "{:?}", invalid[0].errors);
+    }
+
+    #[test]
+    fn min_app_refuses_an_older_app() {
+        let dir = temp_dir("min-app");
+        let [major, minor, patch] = app_version();
+        for (folder, min) in [("same", format!("{major}.{minor}.{patch}")), ("older", "0.9.0".into()), ("newer", format!("{major}.{}.0", minor + 1)), ("bad", "1.2".into())] {
+            let mut m = manifest(folder);
+            m["minApp"] = min.into();
+            write_addon(&dir, folder, m);
+        }
+        let (addons, invalid) = load_dir(&dir).unwrap();
+        assert_eq!(addons.iter().map(|a| a.manifest.id.as_str()).collect::<Vec<_>>(), ["older", "same"]);
+        let errors: Vec<(&str, &str)> = invalid.iter().map(|i| (i.folder.as_str(), i.errors[0].as_str())).collect();
+        assert!(errors[0].0 == "bad" && errors[0].1.starts_with("minApp:"), "{errors:?}");
+        assert!(errors[1].0 == "newer" && errors[1].1.starts_with("Needs Koldron"), "{errors:?}");
     }
 
     #[test]

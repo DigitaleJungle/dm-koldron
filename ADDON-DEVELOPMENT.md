@@ -1,6 +1,6 @@
 # Addon development
 
-This document tells you how to make an addon for DM's Koldron. It is written in ASD-STE100 Simplified Technical English.
+This document tells you how to make an addon for DM's Koldron.
 
 The full reference is `addons/addons.md`. It gives all limits, all arguments and all error conditions. If this document and the reference are different, the reference is correct.
 
@@ -56,6 +56,7 @@ This addon is valid, but it does nothing. To show something, add one or more con
 | Field | Necessary | Type | Description |
 |---|---|---|---|
 | `api` | Yes | number | The version of the addon API. Use `1`. The app does not load an addon for a different API version. |
+| `minApp` | No | string | The oldest Koldron version your addon runs on, like `"1.2.0"` (three numbers). Set it when you use a feature added in that version: older apps refuse to load or install the addon. |
 | `id` | Yes | string | The identifier of the addon. Use only lowercase letters, digits and dashes. It must be the same as the folder name. |
 | `name` | Yes | string | The name that Settings → Addons shows. Must not be empty. |
 | `version` | Yes | string | The version that Settings → Addons shows. Must not be empty. If you use `github`, use three numbers, for example `1.2.0`. |

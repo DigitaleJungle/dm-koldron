@@ -1111,6 +1111,7 @@ export const strings = {
     ui: {
       title: "UI",
       label: "Appearance",
+      theme: "Theme",
       animationsLabel: "Animations",
       animationsOn: "On",
       animationsOff: "Off",
@@ -1127,12 +1128,14 @@ export const strings = {
       addLabel: "New campaign name",
       addPlaceholder: "New campaign name",
       add: "Add campaign",
+      active: "Active",
       archived: "Archived",
       noActive: "No active campaigns.",
       addError: (reason: string) => `Couldn't add the campaign. ${reason}`,
     },
     rules: {
       title: "Rules",
+      packs: "Packs",
       empty: "No packs installed.",
       loading: "Loading packs…",
       entries: (entries: number) => `${new Intl.NumberFormat().format(entries)} entries`,

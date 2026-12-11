@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.2.4] - 2026-12-11
+
+### Added
+
+- Addon pages can use the Settings card styles (.settings-section, .settings-card, .settings-row) from the shared stylesheet
+
+### Changed
+
+- Settings redesigned as titled cards of rows: Theme and Animations are segmented choices, and campaigns, rules packs and addons sit in cards with their add and update buttons at the foot
+
 ## [1.2.3] - 2026-12-11
 
 ### Added

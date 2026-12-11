@@ -351,35 +351,6 @@
   </ul>
 {/snippet}
 
-<section>
-  {#if staged}
-    {@const s = staged}
-    <div class="confirm" role="alertdialog" aria-labelledby="addon-install-text" tabindex="-1" onkeydown={onConfirmKeydown}>
-      <p id="addon-install-text" class="name">
-        {s.replaces === null ? t.confirmInstall(s.name, s.version) : t.confirmUpdate(s.name, s.replaces, s.version)}
-      </p>
-      {#if s.permissions.length}
-        <p>{t.permissionsIntro}</p>
-        <ul class="permissions">
-          {#each s.permissions as p (p)}
-            <li>{permission(p)}{#if s.added.includes(p)} <span class="new">{t.newPermission}</span>{/if}</li>
-          {/each}
-        </ul>
-      {:else}
-        <p class="muted">{t.noPermissions}</p>
-      {/if}
-      <div class="actions">
-        <button class="btn small" disabled={busy} onclick={cancel}>{t.cancel}</button>
-        <button bind:this={confirmButton} class="btn btn-primary small" disabled={busy} onclick={confirm}>{t.confirm}</button>
-      </div>
-    </div>
-  {:else}
-    <div class="top">
-      <button bind:this={installButton} class="btn" disabled={busy || updating} onclick={pick}>{t.install}</button>
-    </div>
-  {/if}
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
-
   {#if restartNeeded && !laterPressed && !reviewing}
     <div class="banner" role="status">
       <i class="ti ti-refresh" aria-hidden="true"></i>
@@ -404,18 +375,19 @@
   {#if shownOffers.length}
     <div
       id="addon-review"
-      class="updates"
+      class="settings-section updates"
       role={reviewing ? "dialog" : "group"}
       aria-labelledby="addon-updates-title"
       tabindex="-1"
       onkeydown={onReviewKeydown}
     >
       <div class="head">
-        <h3 id="addon-updates-title">{reviewing ? t.reviewTitle(ready.length) : t.updatesReady(shownOffers.length)}</h3>
+        <h3 id="addon-updates-title" class="label">{reviewing ? t.reviewTitle(ready.length) : t.updatesReady(shownOffers.length)}</h3>
         {#if !reviewing}
           <button bind:this={reviewButton} class="btn btn-primary small" disabled={ready.length === 0 || busy} onclick={openReview}>{t.reviewUpdates}</button>
         {/if}
       </div>
+      <div class="settings-card">
       <ul>
         {#each shownOffers as u (u.id)}
           {@const s = downloaded(u)}
@@ -468,29 +440,30 @@
                     {@render permissionList(kept)}
                   </details>
                 {/if}
-                <div><button class="text-btn" disabled={updating} onclick={() => skip(u)}>{t.skipVersion(u.version)}</button></div>
+                <div><button class="link-btn" disabled={updating} onclick={() => skip(u)}>{t.skipVersion(u.version)}</button></div>
               </div>
             {/if}
           </li>
         {/each}
       </ul>
       {#if reviewing}
-        <div class="actions" transition:slide={moveMotion()}>
+        <div class="settings-foot actions" transition:slide={moveMotion()}>
           <button class="btn small" disabled={updating} onclick={closeReview}>{t.cancel}</button>
           <button class="btn btn-primary small" disabled={updating || chosen.length === 0} onclick={installUpdates}>{t.updateCount(chosen.length)}</button>
         </div>
       {/if}
+      </div>
     </div>
   {/if}
-</section>
 
-<section>
-  {#if loadError}
-    <p class="error" role="alert">{t.loadError(loadError)}</p>
-  {:else if addons?.length === 0 && !pendingInstall.length}
-    <p class="muted">{t.none}</p>
-  {:else if addons}
-    {#if shownOffers.length || restartNeeded}<h3 class="label">{t.installed}</h3>{/if}
+<section class="settings-section" aria-labelledby="addons-installed-title">
+  <h3 id="addons-installed-title" class="label">{t.installed}</h3>
+  <div class="settings-card">
+    {#if loadError}
+      <p class="settings-row error" role="alert">{t.loadError(loadError)}</p>
+    {:else if addons?.length === 0 && !pendingInstall.length}
+      <p class="settings-row settings-help">{t.none}</p>
+    {:else if addons}
     <ul class="addons">
       {#each addons as addon (addon.id)}
         {@const note = status(addon)}
@@ -553,29 +526,42 @@
         </li>
       {/each}
     </ul>
-  {/if}
+    {/if}
+    {#if staged}
+      {@const s = staged}
+      <div class="settings-foot confirm" role="alertdialog" aria-labelledby="addon-install-text" tabindex="-1" onkeydown={onConfirmKeydown}>
+        <p id="addon-install-text" class="name">
+          {s.replaces === null ? t.confirmInstall(s.name, s.version) : t.confirmUpdate(s.name, s.replaces, s.version)}
+        </p>
+        {#if s.permissions.length}
+          <p>{t.permissionsIntro}</p>
+          <ul class="permissions">
+            {#each s.permissions as p (p)}
+              <li>{permission(p)}{#if s.added.includes(p)} <span class="new">{t.newPermission}</span>{/if}</li>
+            {/each}
+          </ul>
+        {:else}
+          <p class="muted">{t.noPermissions}</p>
+        {/if}
+        <div class="actions">
+          <button class="btn small" disabled={busy} onclick={cancel}>{t.cancel}</button>
+          <button bind:this={confirmButton} class="btn btn-primary small" disabled={busy} onclick={confirm}>{t.confirm}</button>
+        </div>
+      </div>
+    {:else}
+      <div class="settings-foot">
+        <button bind:this={installButton} class="text-btn" disabled={busy || updating} onclick={pick}><i class="ti ti-plus" aria-hidden="true"></i>{t.install}</button>
+      </div>
+    {/if}
+  </div>
+  {#if error}<p class="error" role="alert">{error}</p>{/if}
 </section>
 
 <style>
-  section {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-  }
-
   p {
     font-size: var(--text-sm);
     line-height: var(--leading-normal);
     overflow-wrap: anywhere;
-  }
-
-  h3 {
-    font-size: var(--text-md);
-    font-weight: var(--weight-semibold);
-  }
-
-  h3.label {
-    font: var(--text-label);
   }
 
   .muted {
@@ -590,20 +576,6 @@
     list-style: none;
   }
 
-  .top {
-    display: flex;
-    justify-content: flex-end;
-  }
-
-  .updates {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-    padding: var(--space-4);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
-  }
-
   .head {
     display: flex;
     align-items: center;
@@ -611,10 +583,15 @@
     gap: var(--space-3);
   }
 
-  .offer {
+  .offer,
+  .addons > li {
     display: flex;
     flex-direction: column;
-    padding: var(--space-2) 0;
+    padding: var(--space-3) var(--space-5);
+  }
+
+  .offer + .offer,
+  .addons > li + li {
     border-top: var(--border-width) solid var(--color-border);
   }
 
@@ -700,7 +677,7 @@
     margin-top: var(--space-1);
   }
 
-  .text-btn {
+  .link-btn {
     padding: 0;
     border: 0;
     background: none;
@@ -710,7 +687,7 @@
     cursor: pointer;
   }
 
-  .text-btn:disabled {
+  .link-btn:disabled {
     color: var(--color-text-muted);
     cursor: default;
   }
@@ -731,15 +708,6 @@
 
   .banner .name {
     flex: 1;
-  }
-
-  .addons > li {
-    padding: var(--space-3) 0;
-    border-bottom: var(--border-width) solid var(--color-border);
-  }
-
-  .addons > li:first-child {
-    padding-top: 0;
   }
 
   .row {
@@ -795,15 +763,15 @@
   .confirm {
     display: flex;
     flex-direction: column;
+    align-items: stretch;
     gap: var(--space-2);
-    padding: var(--space-3);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
-    background: var(--color-surface-sunken);
+    padding: var(--space-3) var(--space-5);
   }
 
   .confirm.danger {
-    border-color: var(--color-danger);
+    padding: var(--space-3);
+    border: var(--border-width) solid var(--color-danger);
+    border-radius: var(--radius-md);
     background: var(--color-danger-soft);
   }
 

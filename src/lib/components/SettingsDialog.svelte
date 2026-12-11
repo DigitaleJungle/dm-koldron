@@ -26,6 +26,7 @@
   import { settlePanels, unsavedPanels } from "$lib/stores/settingsPanels.svelte";
   import { moveTo, ordered } from "$lib/components/sidebarOrder";
   import OrderList from "$lib/components/OrderList.svelte";
+  import Segmented from "$lib/components/Segmented.svelte";
 
   let { open = $bindable(false), section }: { open?: boolean; section?: SectionId } = $props();
   let dialog: HTMLDialogElement | undefined = $state();
@@ -241,31 +242,28 @@
          moving between sections. -->
     {#if open}
       <div id="settings-panel-ui" class="panel" role="tabpanel" aria-labelledby="settings-tab-ui" hidden={active !== "ui"}>
-        <div class="field">
-          <label for="theme-select">{t.ui.label}</label>
-          <select id="theme-select" bind:value={themeDraft}>
-            {#each themes as option (option.value)}
-              <option value={option.value}>{option.label}</option>
-            {/each}
-          </select>
-        </div>
-        <div class="field">
-          <label for="animations-select">{t.ui.animationsLabel}</label>
-          <select id="animations-select" bind:value={animationsDraft}>
-            {#each animationChoices as option (option.value)}
-              <option value={option.value}>{option.label}</option>
-            {/each}
-          </select>
-        </div>
-        <div class="field">
-          <span class="field-name" id="library-tabs-label">{t.ui.libraryTabs}</span>
-          <div class="order">
+        <section class="settings-section" aria-labelledby="appearance-label">
+          <h3 class="label" id="appearance-label">{t.ui.label}</h3>
+          <div class="settings-card">
+            <div class="settings-row">
+              <span class="settings-name">{t.ui.theme}</span>
+              <Segmented label={t.ui.theme} options={themes} value={themeDraft} onchange={(v) => (themeDraft = v)} />
+            </div>
+            <div class="settings-row">
+              <span class="settings-name">{t.ui.animationsLabel}</span>
+              <Segmented label={t.ui.animationsLabel} options={animationChoices} value={animationsDraft} onchange={(v) => (animationsDraft = v)} />
+            </div>
+          </div>
+        </section>
+        <section class="settings-section">
+          <h3 class="label" id="library-tabs-label">{t.ui.libraryTabs}</h3>
+          <div class="settings-card order">
             <OrderList items={shownTabs} onmove={moveTab} aria-labelledby="library-tabs-label" aria-describedby="library-tabs-hint">
               {#snippet row(item)}<span>{item.label}</span>{/snippet}
             </OrderList>
+            <p class="settings-foot settings-help" id="library-tabs-hint">{t.ui.libraryTabsHint}</p>
           </div>
-          <span class="hint" id="library-tabs-hint">{t.ui.libraryTabsHint}</span>
-        </div>
+        </section>
       </div>
       <div id="settings-panel-campaigns" class="panel" role="tabpanel" aria-labelledby="settings-tab-campaigns" hidden={active !== "campaigns"}>
         <CampaignSettings />
@@ -404,30 +402,36 @@
     display: none;
   }
 
-  /* Integrations' tabs, one per addon panel, in the Library's tab look. */
+  #settings-panel-integrations {
+    gap: var(--space-5);
+  }
+
+  /* Integrations' tabs, one per addon panel: underlined, over the panel. */
   .integration-tabs {
     display: flex;
     flex-wrap: wrap;
-    align-self: flex-start;
-    gap: var(--space-1);
-    padding: var(--space-1);
-    border-radius: var(--radius-md);
-    background: var(--color-surface-sunken);
+    gap: var(--space-6);
+    border-bottom: var(--border-width) solid var(--color-border);
   }
 
   .integration-tabs button {
-    padding: var(--space-1) var(--space-4);
+    margin-bottom: calc(-1 * var(--border-width));
+    padding: var(--space-2) var(--space-1);
     border: none;
-    border-radius: var(--radius-sm);
+    border-bottom: var(--border-width-thick) solid transparent;
     background: none;
     color: var(--color-text-muted);
-    font-weight: var(--weight-medium);
     cursor: pointer;
   }
 
+  .integration-tabs button:hover {
+    color: var(--color-text);
+  }
+
   .integration-tabs button[aria-selected="true"] {
-    background: var(--color-accent);
-    color: var(--color-accent-text);
+    border-bottom-color: var(--color-accent);
+    color: var(--color-text);
+    font-weight: var(--weight-bold);
   }
 
   [role="tabpanel"][hidden] {
@@ -462,49 +466,21 @@
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    gap: var(--space-7);
     padding: var(--space-6) var(--space-7);
   }
 
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-  }
-
-  .field label,
-  .field-name {
-    font-size: var(--text-sm);
-    font-weight: var(--weight-medium);
-  }
-
-  .hint {
-    color: var(--color-text-muted);
-    font-size: var(--text-sm);
-  }
-
-  /* The list and its grips are OrderList's. */
-  .order {
-    width: min(100%, var(--select-width));
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
-  }
-
+  /* The list and its grips are OrderList's; its rows are the card's. */
   .order :global(li) {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
-    padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
-    border-radius: var(--radius-md);
+    padding: var(--space-1) var(--space-2) var(--space-1) var(--space-5);
   }
 
   .order :global(li + li) {
     border-top: var(--border-width) solid var(--color-border);
-  }
-
-  select {
-    width: min(100%, var(--select-width));
   }
 
   .error {

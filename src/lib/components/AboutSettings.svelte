@@ -24,117 +24,102 @@
   });
 </script>
 
-<section>
-  <h3>{strings.appName}</h3>
-  <p class="muted">{t.version(version)}</p>
-  {#if update.latest}
-    <div class="update">
-      <p>{strings.updateAvailable(update.latest)}</p>
-      <button
-        class="btn btn-primary"
-        disabled={update.installing || unsaved}
-        aria-describedby={unsaved ? "about-update-unsaved" : undefined}
-        onclick={installNewVersion}
-      >
-        {update.installing ? t.updating : t.update}
-      </button>
+<section class="settings-section" aria-labelledby="about-app">
+  <h3 id="about-app" class="label">{strings.appName}</h3>
+  <div class="settings-card">
+    <div class="settings-row">
+      <p class="settings-name dice">{t.version(version)}</p>
+      {#if update.latest}
+        <p>{strings.updateAvailable(update.latest)}</p>
+        <button
+          class="btn btn-primary"
+          disabled={update.installing || unsaved}
+          aria-describedby={unsaved ? "about-update-unsaved" : undefined}
+          onclick={installNewVersion}
+        >
+          {update.installing ? t.updating : t.update}
+        </button>
+      {/if}
     </div>
-    {#if unsaved}<p id="about-update-unsaved" class="muted">{strings.settings.addons.restartUnsaved}</p>{/if}
-  {/if}
-  {#if update.installError}
-    <p class="error" role="alert">{t.installError(update.installError)}</p>
-  {:else if update.checkError}
-    <p class="muted">{t.checkError(update.checkError)}</p>
-  {/if}
+    {#if update.latest && unsaved}<p id="about-update-unsaved" class="settings-row settings-help">{strings.settings.addons.restartUnsaved}</p>{/if}
+    {#if update.installError}
+      <p class="settings-row error" role="alert">{t.installError(update.installError)}</p>
+    {:else if update.checkError}
+      <p class="settings-row settings-help">{t.checkError(update.checkError)}</p>
+    {/if}
+  </div>
 </section>
 
-<section>
-  <h3>{t.licenses}</h3>
-  <dl>
+<section class="settings-section" aria-labelledby="about-licenses">
+  <h3 id="about-licenses" class="label">{t.licenses}</h3>
+  <dl class="settings-card">
     {#each t.licenseList as item (item.part)}
-      <dt>{item.part}</dt>
-      <dd>{item.license}</dd>
+      <div class="settings-row">
+        <dt class="settings-name">{item.part}</dt>
+        <dd class="settings-help">{item.license}</dd>
+      </div>
     {/each}
   </dl>
 </section>
 
-<section>
-  <h3>{t.attributions}</h3>
-  <p>{t.srdAttribution}</p>
-  <p>{t.srdModified}</p>
-  <p>{t.srdApi}</p>
-  <p>{t.tabler}</p>
+<section class="settings-section" aria-labelledby="about-attributions">
+  <h3 id="about-attributions" class="label">{t.attributions}</h3>
+  <div class="settings-card">
+    <p class="settings-row">{t.srdAttribution}</p>
+    <p class="settings-row">{t.srdModified}</p>
+    <p class="settings-row">{t.srdApi}</p>
+    <p class="settings-row">{t.tabler}</p>
+  </div>
 </section>
 
-<section>
-  <h3>{t.texts}</h3>
+<section class="settings-section" aria-labelledby="about-texts">
+  <h3 id="about-texts" class="label">{t.texts}</h3>
   {#if error}
     <p class="error" role="alert">{t.loadError(error)}</p>
   {:else if !texts}
-    <p class="muted" role="status">{t.loading}</p>
+    <p class="settings-help" role="status">{t.loading}</p>
   {:else}
-    {#each texts as license (license.id)}
-      <details>
-        <summary>{t.textNames[license.id] ?? license.id}</summary>
-        <pre>{license.text}</pre>
-      </details>
-    {/each}
-    {#each addons.filter((a) => a.licenseText) as addon (addon.id)}
-      <details>
-        <summary>{addon.name}</summary>
-        <pre>{addon.licenseText}</pre>
-      </details>
-    {/each}
+    <div class="settings-card">
+      {#each texts as license (license.id)}
+        <details>
+          <summary>{t.textNames[license.id] ?? license.id}</summary>
+          <pre>{license.text}</pre>
+        </details>
+      {/each}
+      {#each addons.filter((a) => a.licenseText) as addon (addon.id)}
+        <details>
+          <summary>{addon.name}</summary>
+          <pre>{addon.licenseText}</pre>
+        </details>
+      {/each}
+    </div>
   {/if}
 </section>
 
 <style>
-  section {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-  }
-
-  h3 {
-    font-size: var(--text-md);
-    font-weight: var(--weight-semibold);
-  }
-
   p {
     font-size: var(--text-sm);
     line-height: var(--leading-normal);
     overflow-wrap: anywhere;
   }
 
-  .muted {
-    color: var(--color-text-muted);
+  dl,
+  dd {
+    margin: 0;
   }
 
-  .update {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-  }
-
-  dl {
-    display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: var(--space-1) var(--space-4);
-    font-size: var(--text-sm);
-  }
-
-  dt {
-    font-weight: var(--weight-medium);
+  details {
+    padding: 0 var(--space-5);
   }
 
   summary {
-    padding: var(--space-1) 0;
+    padding: var(--space-3) 0;
     font-size: var(--text-sm);
-    font-weight: var(--weight-medium);
     cursor: pointer;
   }
 
   pre {
+    margin: 0 0 var(--space-3);
     padding: var(--space-3);
     border-radius: var(--radius-md);
     background: var(--color-surface-sunken);

@@ -211,6 +211,9 @@
   <p class="muted">{t.empty}</p>
 {:else}
   {#if saveError}<p class="error" role="alert">{saveError}</p>{/if}
+  <section class="settings-section" aria-labelledby="packs-title">
+  <h3 id="packs-title" class="label">{t.packs}</h3>
+  <div class="settings-card">
   <!-- One row per pack, its columns lined up with the other packs' (CSS subgrid). -->
   <ul class="packs">
     {#each packs as pack (pack.id)}
@@ -278,15 +281,17 @@
     {/each}
   </ul>
   {#if packs.some((p) => p.id === SRD && p.errors.length === 0)}
-    <div class="update">
-      <button class="btn small" disabled={!!srdBusy} onclick={checkSrd}>{tu.check}</button>
+    <div class="settings-foot">
+      <button class="text-btn" disabled={!!srdBusy} onclick={checkSrd}><i class="ti ti-refresh" aria-hidden="true"></i>{tu.check}</button>
+      <span class="settings-help status" role="status">{srdBusy === "checking" ? tu.checking : srdStatus}</span>
       {#if srdLatest}
-        <button class="btn small btn-primary" disabled={!!srdBusy} onclick={() => updateSrdData(srdLatest!)}>{tu.update}</button>
+        <button class="btn btn-primary" disabled={!!srdBusy} onclick={() => updateSrdData(srdLatest!)}>{tu.update}</button>
       {/if}
-      <span class="muted" role="status">{srdBusy === "checking" ? tu.checking : srdStatus}</span>
     </div>
-    {#if srdError}<p class="error" role="alert">{srdError}</p>{/if}
   {/if}
+  </div>
+  </section>
+  {#if srdError}<p class="error" role="alert">{srdError}</p>{/if}
 {/if}
 
 <!-- An installed pack's remove button, in the last column; a bundled pack has none. -->
@@ -365,11 +370,8 @@
     grid-template-columns: subgrid;
     align-items: center;
     row-gap: var(--space-2);
-    padding: var(--space-3) 0;
-  }
-
-  .packs > li:first-child {
-    padding-top: 0;
+    min-height: var(--control-height-lg);
+    padding: var(--space-3) var(--space-5);
   }
 
   .packs > li + li {
@@ -480,24 +482,15 @@
     color: var(--color-text-muted);
   }
 
-  /* Update rules, under the packs. */
-  .update {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-3);
-    padding-top: var(--space-3);
-    border-top: var(--border-width) solid var(--color-border);
-    font-size: var(--text-sm);
+  /* Update rules' result, between Check for updates and Update. */
+  .status {
+    flex: 1;
   }
 
-  /* The addon panels under the packs, set apart from them. */
   .panels {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
-    padding-top: var(--space-4);
-    border-top: var(--border-width) solid var(--color-border);
+    gap: var(--space-7);
   }
 
   .error {

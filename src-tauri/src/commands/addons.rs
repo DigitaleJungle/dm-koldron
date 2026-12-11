@@ -1711,7 +1711,15 @@ const ADDON_CSP: &str = "default-src 'none'; \
     frame-src 'none'; form-action 'none'; base-uri 'none'";
 
 /// The app's tokens and element styles, for addon pages to share the app's look (`/_koldron/koldron.css`).
-const KOLDRON_CSS: &str = concat!(include_str!("../../../src/lib/styles/tokens.css"), "\n", include_str!("../../../src/lib/styles/addon.css"));
+// settings.css is shared with the app, so it is wrapped in the same layer here.
+const KOLDRON_CSS: &str = concat!(
+    include_str!("../../../src/lib/styles/tokens.css"),
+    "\n",
+    include_str!("../../../src/lib/styles/addon.css"),
+    "\n@layer koldron {\n",
+    include_str!("../../../src/lib/styles/settings.css"),
+    "}\n"
+);
 
 /// Answers `koldron-addon://localhost/<addon id>/<file>` with that file from the addon's folder, and
 /// `/_koldron/koldron.css` with the app's stylesheet for addons (`_` is in no addon id).

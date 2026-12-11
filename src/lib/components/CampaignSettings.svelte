@@ -90,55 +90,50 @@
 </script>
 
 {#snippet rows(list: Campaign[], archived: boolean)}
-  <ul>
-    {#each list as campaign (campaign.id)}
-      <li>
-        {#if deletingId === campaign.id}
-          <div class="confirm" role="alertdialog" aria-labelledby="delete-text-{campaign.id}" tabindex="-1" onkeydown={(e) => onConfirmKeydown(e, campaign)}>
-            <p id="delete-text-{campaign.id}">{c.confirmDelete(campaign.name)}</p>
-            <div class="actions">
-              <button id="cancel-delete-{campaign.id}" class="btn small" onclick={() => cancelDelete(campaign)}>{c.cancel}</button>
-              <button class="btn btn-danger small" disabled={busy} onclick={() => confirmDelete(campaign)}>{c.confirm}</button>
-            </div>
-          </div>
+  {#each list as campaign (campaign.id)}
+    <li class="settings-row">
+      {#if deletingId === campaign.id}
+        <div class="confirm" role="alertdialog" aria-labelledby="delete-text-{campaign.id}" tabindex="-1" onkeydown={(e) => onConfirmKeydown(e, campaign)}>
+          <p id="delete-text-{campaign.id}" class="settings-name">{c.confirmDelete(campaign.name)}</p>
+          <button id="cancel-delete-{campaign.id}" class="btn" onclick={() => cancelDelete(campaign)}>{c.cancel}</button>
+          <button class="btn btn-danger" disabled={busy} onclick={() => confirmDelete(campaign)}>{c.confirm}</button>
+        </div>
+      {:else}
+        {#if campaign.picture}
+          <img class="thumb" src={pictureSrc(campaign.picture)} alt="" />
         {:else}
-          <div class="row">
-            {#if campaign.picture}
-              <img class="thumb" src={pictureSrc(campaign.picture)} alt="" />
-            {:else}
-              <span class="thumb" aria-hidden="true"></span>
-            {/if}
-            <span class="name" class:archived>{campaign.name}</span>
-            {#if archived}
-              <Menu id="campaign-menu-{campaign.id}" label={c.actionsFor(campaign.name)} items={archivedItems(campaign)} triggerClass="icon-btn">
-                {#snippet trigger()}<i class="ti ti-dots" aria-hidden="true"></i>{/snippet}
-              </Menu>
-            {:else}
-              <button class="icon-btn" aria-label={c.open(campaign.name)} onclick={() => (campaignDialog.id = campaign.id)}>
-                <i class="ti ti-settings" aria-hidden="true"></i>
-              </button>
-            {/if}
-          </div>
+          <span class="thumb" aria-hidden="true"></span>
         {/if}
-        {#if error?.id === campaign.id}<p class="error" role="alert">{error.text}</p>{/if}
-      </li>
-    {/each}
-  </ul>
+        <span class="settings-name name" class:archived>{campaign.name}</span>
+        {#if archived}
+          <Menu id="campaign-menu-{campaign.id}" label={c.actionsFor(campaign.name)} items={archivedItems(campaign)} triggerClass="icon-btn">
+            {#snippet trigger()}<i class="ti ti-dots" aria-hidden="true"></i>{/snippet}
+          </Menu>
+        {:else}
+          <button class="icon-btn" aria-label={c.open(campaign.name)} onclick={() => (campaignDialog.id = campaign.id)}>
+            <i class="ti ti-settings" aria-hidden="true"></i>
+          </button>
+        {/if}
+      {/if}
+      {#if error?.id === campaign.id}<p class="error" role="alert">{error.text}</p>{/if}
+    </li>
+  {/each}
 {/snippet}
 
-<div class="campaign-settings">
-  {#if campaigns.loadError}
-    <p class="error" role="alert">{campaigns.loadError}</p>
-  {:else if campaigns.list === null}
-    <p class="muted" role="status">{strings.start.loading}</p>
-  {:else}
-    <section>
+{#if campaigns.loadError}
+  <p class="error" role="alert">{campaigns.loadError}</p>
+{:else if campaigns.list === null}
+  <p class="settings-help" role="status">{strings.start.loading}</p>
+{:else}
+  <section class="settings-section" aria-labelledby="active-title">
+    <h3 id="active-title" class="label">{t.active}</h3>
+    <div class="settings-card">
       {#if campaigns.list.campaigns.length === 0}
-        <p class="muted">{t.noActive}</p>
+        <p class="settings-row settings-help">{t.noActive}</p>
       {:else}
-        {@render rows(campaigns.list.campaigns, false)}
+        <ul>{@render rows(campaigns.list.campaigns, false)}</ul>
       {/if}
-      <form class="add" onsubmit={add}>
+      <form class="settings-foot" onsubmit={add}>
         <label for="add-campaign" class="sr-only">{t.addLabel}</label>
         <input
           id="add-campaign"
@@ -149,58 +144,29 @@
           autocomplete="off"
           aria-describedby={addError ? "add-error" : undefined}
         />
-        <button class="btn" type="submit" disabled={adding || !addName.trim()}>{t.add}</button>
+        <button class="text-btn" type="submit" disabled={adding || !addName.trim()}><i class="ti ti-plus" aria-hidden="true"></i>{t.add}</button>
+        {#if addError}<p id="add-error" class="error" role="alert">{addError}</p>{/if}
       </form>
-      {#if addError}<p id="add-error" class="error" role="alert">{addError}</p>{/if}
-    </section>
+    </div>
+  </section>
 
-    {#if campaigns.list.archived.length > 0}
-      <section aria-labelledby="archived-title">
-        <h4 id="archived-title" class="subheading">{t.archived}</h4>
-        {@render rows(campaigns.list.archived, true)}
-      </section>
-    {/if}
+  {#if campaigns.list.archived.length > 0}
+    <section class="settings-section" aria-labelledby="archived-title">
+      <h3 id="archived-title" class="label">{t.archived}</h3>
+      <ul class="settings-card">{@render rows(campaigns.list.archived, true)}</ul>
+    </section>
   {/if}
-</div>
+{/if}
 
 <style>
-  .campaign-settings {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-5);
-  }
-
-  .subheading {
-    font-size: var(--text-md);
-    font-weight: var(--weight-semibold);
-  }
-
-  section {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-  }
-
   ul {
     list-style: none;
     margin: 0;
     padding: 0;
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
   }
 
   li {
-    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
-  }
-
-  li + li {
-    border-top: var(--border-width) solid var(--color-border);
-  }
-
-  .row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
+    flex-wrap: wrap;
   }
 
   .thumb {
@@ -213,44 +179,23 @@
   }
 
   .name {
-    flex: 1;
-    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-weight: var(--weight-medium);
   }
 
   .name.archived {
     color: var(--color-text-muted);
   }
 
+  /* Asking before a campaign is deleted: in its row, the question then the buttons. */
   .confirm {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    padding: var(--space-3);
-    border: var(--border-width) solid var(--color-danger);
-    border-radius: var(--radius-md);
-    background: var(--color-danger-soft);
-    font-size: var(--text-sm);
-  }
-
-  .actions {
+    flex: 1;
     display: flex;
     flex-wrap: wrap;
-    justify-content: flex-end;
+    align-items: center;
     gap: var(--space-2);
-  }
-
-  .small {
-    min-height: var(--control-height-sm);
-    padding: 0 var(--space-3);
-  }
-
-  .add {
-    display: flex;
-    gap: var(--space-2);
+    color: var(--color-danger);
   }
 
   .name-input {
@@ -259,21 +204,16 @@
     min-height: var(--control-height);
     padding: 0 var(--space-3);
     border: var(--border-width) solid var(--color-border-strong);
-    border-radius: var(--radius-md);
-    background: var(--color-surface);
+    border-radius: var(--radius-sm);
+    background: var(--color-bg);
   }
 
   .name-input::placeholder {
     color: var(--color-text-placeholder);
   }
 
-  .muted {
-    color: var(--color-text-muted);
-    font-size: var(--text-sm);
-  }
-
   .error {
-    margin-top: var(--space-2);
+    flex-basis: 100%;
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-sm);
     background: var(--color-danger-soft);

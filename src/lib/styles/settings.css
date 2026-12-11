@@ -1,0 +1,81 @@
+/* Settings cards, in the app's Settings and in addon pages (served inside addon.css's koldron layer, see addons.rs):
+   <section class="settings-section"><h3>Name</h3> over a .settings-card (a div or ul) of .settings-row lines, each its
+   .settings-name (with a .settings-help line under it) on the left and its control on the right; a list ends in a
+   .settings-foot with its .text-btn (+ Add folder). */
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.settings-section > :is(h2, h3, h4) {
+  color: var(--color-text-muted);
+  font: var(--text-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.settings-card {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: var(--control-height-lg);
+  padding: var(--space-3) var(--space-5);
+}
+
+/* A line between what shows: a hidden or empty part (a list with nothing in it yet) draws none. */
+.settings-row + .settings-row,
+.settings-card > :not([hidden], :empty) ~ :not([hidden], :empty) {
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.settings-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-help {
+  color: var(--color-text-muted);
+  font: var(--text-body-sm);
+}
+
+.settings-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-5);
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  background: var(--color-surface);
+}
+
+/* A button that reads as text, in the foot of a list: + Add campaign, + Install addon. */
+.text-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  padding: 0 var(--space-1);
+  border: none;
+  background: none;
+  color: var(--color-link);
+  font: var(--text-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.text-btn:disabled {
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+}

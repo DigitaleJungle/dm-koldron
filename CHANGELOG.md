@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.2.8] - 2026-12-12
+
+### Changed
+
+- Releases are published with the new release skill from the developer's own signed build, and only when that build matches its version tag.
+
 ## [1.2.7] - 2026-12-11
 
 ### Added

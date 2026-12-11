@@ -19,6 +19,6 @@ A successful invocation creates **one commit, one unique SemVer version, and one
 10. **Report succinctly.** State version, level and reason, commit hash, verification outcome, tag and push status. Explicitly say **not published as a GitHub Release**.
 
 ## Invariants
-- A Git tag represents a versioned source checkpoint; only the separate `/publish` skill creates downloadable GitHub Releases.
+- A Git tag represents a versioned source checkpoint; only the separate `/release` skill creates downloadable GitHub Releases.
 - Work within the current repository; do not create branches, reset history, bypass hooks, or use GitHub Actions.
-- Keep changelog headings in the format `## [X.Y.Z] - YYYY-MM-DD`, with `### Added`, `### Changed`, `### Fixed` sections as applicable, for later aggregation by `/publish`.
+- Keep changelog headings in the format `## [X.Y.Z] - YYYY-MM-DD`, with `### Added`, `### Changed`, `### Fixed` sections as applicable, for later aggregation by `/release`.

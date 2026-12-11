@@ -1,6 +1,6 @@
 # DM's Koldron
 
-**Current version:** 1.2.7
+**Current version:** 1.2.8
 
 An open-source desktop companion for Dungeon Masters running in-person sessions: rules search, homebrew books, session prep, encounters, player characters and a player-facing display, extendable with addons (see `ADDON-DEVELOPMENT.md` to build one, and `addons/addons.md` for the full reference).
 

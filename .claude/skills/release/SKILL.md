@@ -15,6 +15,7 @@ The user builds and signs the installer themselves (`npm run tauri build`), and 
   - `X.Y.Z` is higher than the last release;
   - tag `vX.Y.Z` exists on the remote (`git ls-remote --tags origin vX.Y.Z`);
   - the installer was written after the tag's commit (`git log -1 --format=%cI vX.Y.Z`), so it was built after `/commit`;
+  - the working tree is clean and `git diff --quiet vX.Y.Z HEAD -- src src-tauri/src src-tauri/Cargo.toml src-tauri/tauri.conf.json package.json package-lock.json` passes, so the build holds only the tag's source;
   - a non-empty `.sig` sits beside the installer (otherwise it was built without the signing key and updates won't work).
 
 ## 2. Create the release

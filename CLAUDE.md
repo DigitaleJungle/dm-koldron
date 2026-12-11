@@ -120,11 +120,11 @@ Before declaring a new or modified screen finished, remove redundant subtitles, 
 ## Commits, versions, and publishing
 
 - **Every Git commit increments the application version and receives an annotated `vX.Y.Z` Git tag.** Git tags are development milestones, not necessarily downloadable releases.
-- Commit only through the `commit` skill; publish only through the `publish` skill. If a required skill is unavailable, say so rather than improvising release steps.
+- Commit only through the `commit` skill; publish only through the `release` skill. If a required skill is unavailable, say so rather than improvising release steps.
 - Before 1.0.0: **minor** for a new functional area or screen, **patch** for all other changes. The first `1.0.0` is the finished, explicitly approved v1 core. After 1.0.0, base major/minor/patch on compatibility impact under Semantic Versioning.
 - The `commit` skill determines the level from the actual changes; ask only when meaningfully ambiguous. Never create duplicate tags or overwrite published history.
 - Every commit records concise, accurate user-facing Added, Changed, and Fixed entries as applicable in `CHANGELOG.md`. Update `README.md` when setup, usage, supported functionality, or project status materially changes; do not rewrite it for every minor tweak.
-- **Only explicitly selected tags become GitHub Releases.** The `publish` skill builds and verifies installers locally on the target platform; it never bumps the application version.
+- **Only explicitly selected tags become GitHub Releases.** The `release` skill publishes the user's last local build of the newest tag; it never builds or bumps the application version.
 - GitHub Release notes must consolidate **all user-facing changes since the preceding published release**, including changelog entries for intermediate tags without GitHub Releases. Do not include changes from later tags when publishing an older version.
 - Verify release artifacts before uploading them. Never publish a failed or unverified build. Windows builds run locally; macOS builds require an appropriate Mac environment if/when supported.
 - Never use `--no-verify`, force-push version tags, or silently skip failing checks.

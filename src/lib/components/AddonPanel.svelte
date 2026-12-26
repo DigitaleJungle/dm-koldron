@@ -95,9 +95,19 @@
   const context = $derived(fields.length ? { settings: draft } : undefined);
 </script>
 
+{#snippet info(f: SettingsField)}
+  {#if f.info}
+    <span class="info-tip">
+      <button type="button" aria-label={t.infoNamed(f.label)} aria-describedby="{fieldId(f)}-info"></button>
+      <span id="{fieldId(f)}-info" role="tooltip">{f.info}</span>
+    </span>
+  {/if}
+{/snippet}
+
 {#snippet name(f: SettingsField, labelled = true)}
   <div class="settings-name">
     {#if labelled}<label for={fieldId(f)}>{f.label}</label>{/if}
+    {@render info(f)}
     {#if f.help}<p class="settings-help">{f.help}</p>{/if}
   </div>
 {/snippet}
@@ -138,13 +148,17 @@
 {#snippet field(f: SettingsField)}
   {#if f.type === "switch"}
     <div class="settings-name">
-      <Switch id={fieldId(f)} label={f.label} checked={draft[f.id] === true} onchange={(on) => (draft[f.id] = on)} />
+      <div class="switch-name">
+        <Switch id={fieldId(f)} label={f.label} checked={draft[f.id] === true} onchange={(on) => (draft[f.id] = on)} />
+        {@render info(f)}
+      </div>
       {#if f.help}<p class="settings-help under-switch">{f.help}</p>{/if}
     </div>
   {:else if f.type === "choice" && f.options}
     {#if f.options.length <= 3}
       <div class="settings-name">
         <span>{f.label}</span>
+        {@render info(f)}
         {#if f.help}<p class="settings-help">{f.help}</p>{/if}
       </div>
       <Segmented label={f.label} options={f.options} value={String(draft[f.id] ?? "")} onchange={(v) => (draft[f.id] = v)} />
@@ -241,8 +255,14 @@
   }
 
   label,
-  .settings-name > span {
+  .settings-name > span:not(.info-tip) {
     font-weight: var(--weight-medium);
+  }
+
+  .switch-name {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
   }
 
   /* Under the switch's label, past the switch. */

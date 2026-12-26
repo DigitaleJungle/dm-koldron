@@ -89,6 +89,7 @@ export const strings = {
       replaceNamed: (label: string) => `Replace ${label}`,
       removeNamed: (label: string) => `Remove ${label}`,
       keepNamed: (label: string) => `Keep ${label}`,
+      infoNamed: (label: string) => `About ${label}`,
       invalidNumber: (label: string, min: string | null, max: string | null) =>
         `${label} must be a number${min && max ? ` from ${min} to ${max}` : min ? ` of at least ${min}` : max ? ` of at most ${max}` : ""}.`,
     },

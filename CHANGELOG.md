@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.2.9] - 2026-12-26
+
+### Added
+
+- Addon settings can have an (i) after a field's name (`info`) that shows a longer explanation on hover, focus or click; addon pages can use the same (i) with `.info-tip`.
+
+### Changed
+
+- In the Locations and NPCs trees, a row's pencil sits left of its eye, and the details card opens left of the pencil.
+
 ## [1.2.8] - 2026-12-12
 
 ### Changed

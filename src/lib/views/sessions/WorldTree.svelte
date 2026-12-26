@@ -188,7 +188,7 @@
   };
 
   // ---- The card: hovering or focusing the eye opens it, leaving the eye and the card closes it (a click toggles it),
-  // left of the eye (right of it only when there's no room), so it never
+  // left of the row's pencil (right of the eye only when there's no room), so it never
   // covers the eyes and pencils of the rows above and below. It fades in and out; Escape or scrolling closes it. ----
   const GAP = 12;
   const cardId = $props.id();
@@ -196,7 +196,7 @@
   let shown = $state<{ id: string; eye: HTMLElement } | null>(null);
   const fadeIt = () => ({ duration: reduceMotion() ? 0 : 150, easing: cubicInOut });
 
-  const HIDE_MS = 150;
+  const HIDE_MS = 250;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   function show(id: string, eye: HTMLElement) {
@@ -204,7 +204,7 @@
     if (shown?.id !== id) shown = { id, eye };
   }
 
-  /** After a moment, so the pointer can move from the eye into the card. */
+  /** After a moment, so the pointer can move from the eye, past the pencil, into the card. */
   function hide() {
     clearTimeout(timer);
     timer = setTimeout(() => (shown = null), HIDE_MS);
@@ -227,7 +227,8 @@
     if (!card.matches(":popover-open")) card.showPopover();
     const at = shown.eye.getBoundingClientRect();
     const [w, h] = [card.offsetWidth, card.offsetHeight];
-    const left = at.left - GAP - w >= 8 ? at.left - GAP - w : Math.min(at.right + GAP, innerWidth - w - 8);
+    const beside = shown.eye.previousElementSibling!.getBoundingClientRect().left - GAP - w; // the pencil
+    const left = beside >= 8 ? beside : Math.min(at.right + GAP, innerWidth - w - 8);
     card.style.left = `${left}px`;
     card.style.top = `${Math.max(8, Math.min(at.top + at.height / 2 - h / 2, innerHeight - h - 8))}px`;
   });
@@ -346,6 +347,9 @@
                 </button>
               {/if}
             {:else}
+            <button class="edit pencil" data-edit={r.entry.id} aria-label={w.edit(name)} onclick={() => onedit(r.entry.id)}>
+              <i class="ti ti-pencil" aria-hidden="true"></i>
+            </button>
             <button class="edit" aria-label={w.details(name)} aria-expanded={cardOpen} aria-controls={cardOpen ? `${cardId}-card` : undefined} onclick={(e) => toggleCard(r.entry.id, e.currentTarget)}
               onmouseenter={(e) => show(r.entry.id, e.currentTarget)}
               onmouseleave={hide}
@@ -353,9 +357,6 @@
               onblur={hide}
             >
               <i class="ti {cardOpen ? 'ti-eye-off' : 'ti-eye'}" aria-hidden="true"></i>
-            </button>
-            <button class="edit pencil" data-edit={r.entry.id} aria-label={w.edit(name)} onclick={() => onedit(r.entry.id)}>
-              <i class="ti ti-pencil" aria-hidden="true"></i>
             </button>
             {/if}
           </li>

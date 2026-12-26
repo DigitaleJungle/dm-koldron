@@ -182,6 +182,9 @@ pub struct Field {
     pub label: String,
     #[serde(default)]
     pub help: Option<String>,
+    /// Shown on hovering an (i) after the label.
+    #[serde(default)]
+    pub info: Option<String>,
     #[serde(default)]
     pub default: Option<Value>,
     /// `choice`'s options.
@@ -480,6 +483,9 @@ fn check_field(m: &Manifest, f: &Field, errors: &mut Vec<String>) {
     if f.help.as_ref().is_some_and(|h| h.trim().is_empty() || h.chars().count() > MAX_HELP) {
         bad(&format!("needs help of 1 to {MAX_HELP} characters."));
     }
+    if f.info.as_ref().is_some_and(|i| i.trim().is_empty() || i.chars().count() > MAX_HELP) {
+        bad(&format!("needs info of 1 to {MAX_HELP} characters."));
+    }
     let is = |kind: &str| f.kind == kind;
     if f.options.is_some() != is("choice") || ((f.min.is_some() || f.max.is_some() || f.unit.is_some()) && !is("number")) || (f.max_length.is_some() && !is("text")) {
         bad(&format!("has a property a {} field doesn't take.", f.kind));
@@ -679,7 +685,7 @@ mod tests {
         let mut m = manifest("importer");
         let switch = serde_json::json!({ "id": "on", "type": "switch", "label": "On", "default": true });
         m["settings"] = serde_json::json!([{ "section": "library", "groups": [
-            { "label": "General", "fields": [switch, { "id": "size", "type": "number", "label": "Size", "min": 0, "max": 100, "unit": "MB" }] },
+            { "label": "General", "fields": [switch, { "id": "size", "type": "number", "label": "Size", "min": 0, "max": 100, "unit": "MB", "info": "Of all pages." }] },
             { "id": "folders", "label": "Folders", "entry": "ui/settings.html" }
         ] }]);
         write_addon(&dir, "importer", m.clone());
@@ -695,16 +701,16 @@ mod tests {
                 switch, { "id": "on", "type": "slider", "label": "On" },
                 { "id": "c", "type": "choice", "label": "C", "options": [{ "value": "x", "label": "X" }] },
                 { "id": "n", "type": "number", "label": "N", "min": 5, "max": 1, "maxLength": 3 },
-                { "id": "t", "type": "text", "label": "T", "maxLength": 3, "default": "long" },
+                { "id": "t", "type": "text", "label": "T", "maxLength": 3, "default": "long", "info": " " },
                 { "id": "k", "type": "secret", "label": "K", "default": "x" }
             ] }
         ] }, { "section": "rules" }]);
         write_addon(&dir, "importer", m);
         let (_, invalid) = load_dir(&dir).unwrap();
         // empty group label and no fields, bad id and fields with entry, "on" twice more, an unknown type, one option,
-        // maxLength on a number and min over max, a default too long, a secret's default and its missing permission,
+        // maxLength on a number and min over max, a default too long and an empty info, a secret's default and its missing permission,
         // a panel with neither entry nor groups
-        assert_eq!(invalid[0].errors.len(), 14, "{:?}", invalid[0].errors);
+        assert_eq!(invalid[0].errors.len(), 15, "{:?}", invalid[0].errors);
     }
 
     #[test]

@@ -61,6 +61,7 @@ export type SettingsField = {
   type: "switch" | "choice" | "number" | "text" | "secret" | "button";
   label: string;
   help: string | null;
+  info: string | null;
   options: { value: string; label: string }[] | null;
   min: number | null;
   max: number | null;

@@ -180,6 +180,7 @@ Note: a group must have `fields` or an `entry`, not the two.
 | `type` | Yes | `switch`, `choice`, `number`, `text`, `secret` or `button` (see below). |
 | `label` | Yes | The name of the setting. |
 | `help` | No | One line of text below the label, 300 characters or less. |
+| `info` | No | Text behind an (i) after the label, 300 characters or less. It shows when the user points at the (i), clicks it or moves to it with Tab. |
 | `default` | No | The value if the user did not set a value. Not for `secret` and `button`. |
 | `options` | For `choice` | A list of 2 or more `{ "value": "...", "label": "..." }`. |
 | `min`, `max` | No | For `number`: the lowest and the highest value. |
@@ -318,7 +319,7 @@ Link the stylesheet of the app in each page:
 <link rel="stylesheet" href="/_koldron/koldron.css" />
 ```
 
-This stylesheet gives the colors, the spacing and the style of plain HTML. It also gives the classes of the Settings cards: `.settings-section`, `.settings-card`, `.settings-row`, `.settings-name`, `.settings-help`, `.settings-foot` and `.text-btn`. Use them in custom Settings pages. Then your page looks the same as the Settings of the app.
+This stylesheet gives the colors, the spacing and the style of plain HTML. It also gives the classes of the Settings cards: `.settings-section`, `.settings-card`, `.settings-row`, `.settings-name`, `.settings-help`, `.settings-foot`, `.text-btn` and `.info-tip` (an (i) with text). Use them in custom Settings pages. Then your page looks the same as the Settings of the app.
 
 The address of each page contains `?theme=light` or `?theme=dark`, and `&motion=reduce` or `&motion=full`. Set `data-theme` and `data-motion` on `<html>` before the first paint. Do this in a plain script in `<head>`, not in a module.
 

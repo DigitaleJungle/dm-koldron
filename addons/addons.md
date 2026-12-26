@@ -109,6 +109,7 @@ The app serves its own look at `/_koldron/koldron.css` (`<link rel="stylesheet" 
 
 - A Settings panel: `<div class="settings">` around it all. Sections: `<section>` with an `<h3>`, one under another; `<fieldset>` with a `<legend>` for a group of fields.
 - Settings cards, the look of the app's own Settings: `<section class="settings-section">` with an `<h3>` (a small uppercase label) over a `<div class="settings-card">` (or `<ul>`) of `.settings-row` lines, divided by a line: its `.settings-name` (with a `<p class="settings-help">` line under the name) on the left, its control on the right. A list ends in a `.settings-foot` with its add button, `class="text-btn"` (a button that reads as text, `+ Add folder`).
+- An (i) after a label, its text shown on hover, focus or click: `<span class="info-tip"><button type="button" aria-label="About the method"></button><span role="tooltip">…</span></span>`. The icon and the look come with it. (A declared field has `info` for this.)
 - A field: `<div class="field"><label for="key">API key</label><input id="key" type="password" /><p class="hint">…</p></div>`; `<select>` looks like the app's dropdowns; `.error` for what went wrong, `.row` for controls side by side.
 - A switch: `<label><input type="checkbox" role="switch" /> Sync on start</label>`; checkboxes and radios the same way.
 - Buttons: `class="btn"`, `btn btn-primary` (one per page), `btn btn-danger`, `btn-small`, `btn-icon` (square, an icon and an `aria-label`). An inline [Tabler icon](https://tabler.io/icons): `<svg class="i" viewBox="0 0 24 24">` with its paths.
@@ -165,7 +166,7 @@ Tabs are optional: in place of `groups`, a panel can have `tabs`, 2 or more, sho
 ] }
 ```
 
-Each field has an `id` (1–64 letters, digits, `-`, `_`, unique in the addon), a `type`, a `label` (at most 40 characters), and optionally `help` (a line under the label, at most 300 characters) and a `default`:
+Each field has an `id` (1–64 letters, digits, `-`, `_`, unique in the addon), a `type`, a `label` (at most 40 characters), and optionally `help` (a line under the label, at most 300 characters), `info` (text behind an (i) after the label, shown on hover, focus or click, at most 300 characters; a line break stays one) and a `default`:
 
 | `type` | Shown as | Its value |
 | --- | --- | --- |

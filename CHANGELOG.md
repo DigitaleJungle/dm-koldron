@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.2.10] - 2026-12-26
+
+### Changed
+
+- Items in bulleted and numbered lists follow each other without extra space between them, in notes, Rules, the Catalog and previews.
+
 ## [1.2.9] - 2026-12-26
 
 ### Added

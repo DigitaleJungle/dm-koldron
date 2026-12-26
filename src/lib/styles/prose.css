@@ -52,8 +52,10 @@
   padding-left: var(--space-6);
 }
 
-.prose li + li {
-  margin-top: var(--space-1);
+/* List items follow each other like line breaks, not paragraphs (the editor puts each item's text in a p). */
+.prose li > :is(p, ul, ol),
+.prose.notes li > p {
+  margin-bottom: 0;
 }
 
 .prose blockquote {

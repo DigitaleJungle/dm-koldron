@@ -135,6 +135,17 @@ export function dropParent(entries: Entry[], id: string, target: string | null, 
   return parent !== null && descendants(entries, id).includes(parent) ? undefined : parent;
 }
 
+/** The list with `id` moved right before or after `target`, in the same parent; the same list when it can't go there
+ *  (beside itself or something under it). */
+export function placeBeside<T extends Entry>(entries: T[], id: string, target: string, after: boolean): T[] {
+  const entry = entries.find((e) => e.id === id);
+  if (!entry || descendants(entries, id).includes(target)) return entries;
+  entry.parent = ancestors(entries, target).at(-1)?.id ?? null;
+  const rest = entries.filter((e) => e.id !== id);
+  rest.splice(rest.findIndex((e) => e.id === target) + (after ? 1 : 0), 0, entry);
+  return rest;
+}
+
 /** Removes the entry; what was under it moves up to its parent. */
 export function removeEntry<T extends Entry>(entries: T[], id: string): T[] {
   const parent = entries.find((e) => e.id === id)?.parent ?? null;

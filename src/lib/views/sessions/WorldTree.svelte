@@ -6,7 +6,8 @@
   // which nest): Add group adds one, renamed right in its row; a group's pencil renames it there and its trash removes
   // it (what was in it moves up); renaming also shows Inside, to move it into another group from the keyboard. Any row
   // can be dragged: onto a location (into it), a group (into it), an NPC (beside
-  // it, in its group) or the tree's free space (to the top); never into itself or what's under it.
+  // it, in its group) or the tree's free space (to the top); never into itself or what's under it. A location or group
+  // dropped on the top or bottom edge of another goes above or below it instead; Alt+Up and Alt+Down do so from the keyboard.
   import { page } from "$app/state";
   import { tick } from "svelte";
   import { cubicInOut } from "svelte/easing";
@@ -17,7 +18,7 @@
   import { reduceMotion } from "$lib/stores/theme.svelte";
   import { strings } from "$lib/strings";
   import WorldEntryCard from "./WorldEntryCard.svelte";
-  import { ancestors, descendants, dropParent, newGroup, newLocation, newNpc, NPC_DRAG, removeGroup, treeOrder, treeRows } from "./sessions";
+  import { ancestors, descendants, dropParent, newGroup, newLocation, newNpc, NPC_DRAG, placeBeside, removeGroup, treeOrder, treeRows } from "./sessions";
 
   let {
     kind,
@@ -146,6 +147,44 @@
   let moving = $state<string | null>(null);
   let dropOn = $state<string | null | undefined>(undefined);
   const canHold = (id: string) => kind === "location" || groups.has(id);
+  /** Over a row's top or bottom edge, a location or group goes above or below it (null: into it). */
+  let edge = $state<"before" | "after" | null>(null);
+  /** The row the line is drawn on, at the depth it lands on: below an open row, that is under everything in it. */
+  const line = $derived.by(() => {
+    const at = moving && dropOn && edge ? rows.findIndex((r) => r.entry.id === dropOn) : -1;
+    if (at < 0) return null;
+    let last = at;
+    if (edge === "after") while (rows[last + 1]?.depth > rows[at].depth) last++;
+    return { id: rows[last].entry.id, depth: rows[at].depth };
+  });
+
+  function edgeAt(ev: DragEvent, target: string | null) {
+    if (!moving || target === null || !canHold(moving) || !canHold(target)) return null;
+    const box = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+    const y = (ev.clientY - box.top) / box.height;
+    return y < 0.25 ? "before" : y > 0.75 ? "after" : null;
+  }
+
+  function moveBeside(id: string, target: string, after: boolean) {
+    if (kind === "location") world.locations = placeBeside(world.locations, id, target, after);
+    else world.npcGroups = placeBeside(world.npcGroups, id, target, after);
+  }
+
+  /** Alt+Up and Alt+Down on a location's or group's name: past the one shown above or below it in the same parent. */
+  async function moveKey(ev: KeyboardEvent & { currentTarget: HTMLElement }, id: string) {
+    if (!ev.altKey || (ev.key !== "ArrowUp" && ev.key !== "ArrowDown") || !canHold(id)) return;
+    ev.preventDefault();
+    const name = ev.currentTarget;
+    const down = ev.key === "ArrowDown";
+    const parentOf = (e: string) => ancestors(list, e).at(-1)?.id;
+    const beside = rows.map((r) => r.entry.id).filter((e) => canHold(e) && parentOf(e) === parentOf(id));
+    const target = beside[beside.indexOf(id) + (down ? 1 : -1)];
+    if (!target) return;
+    moveBeside(id, target, down);
+    await tick();
+    name.focus(); // moving the row can drop it
+    name.scrollIntoView({ block: "nearest" });
+  }
 
   function dragStart(ev: DragEvent, id: string) {
     if (!ev.dataTransfer) return;
@@ -163,7 +202,7 @@
     if (dropParent(list, moving, target, canHold) === undefined) return void (dropOn = undefined);
     ev.preventDefault();
     ev.dataTransfer!.dropEffect = "move";
-    dropOn = target;
+    [dropOn, edge] = [target, edgeAt(ev, target)];
   }
 
   function drop(ev: DragEvent, target: string | null) {
@@ -172,8 +211,13 @@
     const entry = list.find((e) => e.id === moving);
     if (parent === undefined || !entry) return dragEnded();
     ev.preventDefault();
-    entry.parent = parent;
-    if (parent) open = new Set([...open, parent, ...ancestors(list, parent).map((a) => a.id)]); // the search stays
+    const side = edgeAt(ev, target);
+    // A location or group let go on the free space goes last at the top.
+    const last = target === null && canHold(entry.id) ? treeOrder(list).findLast((r) => r.depth === 0 && canHold(r.entry.id) && r.entry.id !== entry.id) : undefined;
+    const beside = side ? target : last?.entry.id;
+    if (beside) moveBeside(entry.id, beside, side !== "before");
+    else entry.parent = parent;
+    open = new Set([...open, ...ancestors(list, entry.id).map((a) => a.id)]); // the search stays
     dragEnded();
   }
 
@@ -283,7 +327,10 @@
             aria-expanded={r.kids ? r.open : undefined}
             aria-selected={isSelected}
             class:selected={isSelected}
-            class:drop-target={moving !== null && dropOn === r.entry.id}
+            class:drop-target={moving !== null && dropOn === r.entry.id && !edge}
+            class:line-before={line?.id === r.entry.id && edge === "before"}
+            class:line-after={line?.id === r.entry.id && edge === "after"}
+            style:--line-depth={line?.id === r.entry.id ? line.depth : undefined}
             class:moving={moving === r.entry.id}
             style:padding-left="calc({r.depth} * var(--space-4))"
             draggable={renaming !== r.entry.id}
@@ -332,7 +379,9 @@
               <button
                 class="name"
                 aria-expanded={group && r.kids ? r.open : undefined}
+                aria-keyshortcuts={canHold(r.entry.id) ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
                 onclick={() => clickRow(r.entry.id, group)}
+                onkeydown={(e) => moveKey(e, r.entry.id)}
               >
                 <span class="text" class:parent={r.kids > 0}>{name}</span>
               </button>
@@ -452,6 +501,7 @@
   }
 
   li {
+    position: relative;
     display: flex;
     align-items: center;
     border-radius: var(--radius-sm);
@@ -470,6 +520,25 @@
     background: var(--color-accent-soft);
     outline: var(--focus-ring) dashed var(--color-accent);
     outline-offset: calc(-1 * var(--focus-ring));
+  }
+
+  /* Or the line where it would land, above or below a row. */
+  li.line-before::before,
+  li.line-after::before {
+    content: "";
+    position: absolute;
+    left: calc(var(--line-depth) * var(--space-4));
+    right: 0;
+    height: var(--focus-ring);
+    background: var(--color-accent);
+  }
+
+  li.line-before::before {
+    top: 0;
+  }
+
+  li.line-after::before {
+    bottom: 0;
   }
 
   li.moving {

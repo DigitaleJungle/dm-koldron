@@ -32,6 +32,7 @@ import {
   removeEntry,
   removeGroup,
   dropParent,
+  placeBeside,
   UndoHistory,
   removeLocation,
   removeNpc,
@@ -206,6 +207,18 @@ describe("sessions", () => {
     const groups = (id: string) => id === "harbour";
     expect(dropParent(tree, "wenna", "abbot", groups)).toBe("harbour");
     expect(dropParent(tree, "harbour", "abbot", groups)).toBeUndefined();
+  });
+
+  it("moves an entry right before or after another, into its parent", () => {
+    const moved = (id: string, target: string, after: boolean) =>
+      treeOrder(placeBeside([...world().locations, { ...newLocation("Keep"), id: "keep" }], id, target, after)).map((r) => `${r.depth}:${r.entry.id}`);
+    expect(moved("vault", "oss", false)).toEqual(["0:crypt", "1:vault", "1:oss", "0:keep"]);
+    expect(moved("oss", "vault", true)).toEqual(["0:crypt", "1:vault", "1:oss", "0:keep"]);
+    expect(moved("crypt", "keep", true)).toEqual(["0:keep", "0:crypt", "1:oss", "1:vault"]); // with what's under it
+    expect(moved("vault", "crypt", false)).toEqual(["0:vault", "0:crypt", "1:oss", "0:keep"]); // out of its parent
+    expect(moved("keep", "oss", true)).toEqual(["0:crypt", "1:oss", "1:keep", "1:vault"]);
+    expect(moved("crypt", "oss", true)).toEqual(["0:crypt", "1:oss", "1:vault", "0:keep"]); // under itself: nothing moves
+    expect(moved("crypt", "crypt", true)).toEqual(["0:crypt", "1:oss", "1:vault", "0:keep"]);
   });
 
   it("moves what was in a removed group up to its parent", () => {

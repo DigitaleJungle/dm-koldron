@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.2.11] - 2026-12-26
+
+### Added
+
+- Alt+Up and Alt+Down on a location's or NPC group's name move it among those beside it.
+
+### Changed
+
+- In the Locations and NPCs trees, a location or NPC group can be dragged above or below another, not only into it; a line shows where it lands. Dropped on the free space, it goes last at the top level.
+
 ## [1.2.10] - 2026-12-26
 
 ### Changed

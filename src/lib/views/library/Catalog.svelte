@@ -3,7 +3,10 @@
   import { page } from "$app/state";
   import { catalogRows, type CatalogRow } from "$lib/api/catalog";
   import { errorMessage } from "$lib/api/storage";
+  import SearchField from "$lib/components/SearchField.svelte";
+  import { AddonSearch } from "$lib/stores/addonSearch.svelte";
   import { gotoReplacing, keepScroll } from "$lib/stores/history.svelte";
+  import { campaigns } from "$lib/stores/campaigns.svelte";
   import { strings } from "$lib/strings";
   import type { Snippet } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
@@ -42,8 +45,12 @@
   let search = $state(page.url.searchParams.get("q") ?? "");
   // Back (or Forward) can land on another list's address while the Catalog stays on screen: take its search again.
   afterNavigate(({ type }) => {
-    if (type === "popstate") search = page.url.searchParams.get("q") ?? "";
+    if (type !== "popstate") return;
+    search = page.url.searchParams.get("q") ?? "";
+    ask.restore(search);
   });
+  const ask = new AddonSearch(() => `catalog:${category.id}:${campaigns.scope ?? ""}`, () => ({ kinds: category.id === "all" ? ENTRY_CATEGORIES.map((c) => c.id) : [category.id] }));
+  ask.restore(page.url.searchParams.get("q") ?? "");
   let rows = $state.raw<CatalogRow[]>();
   let error = $state<string>();
 
@@ -75,7 +82,7 @@
   const count = new Intl.NumberFormat();
 
   const filters = $derived(rows ? category.filters.map((f) => ({ ...f, options: filterOptions(rows!, f) })).filter((f) => f.options.length > 1) : []);
-  const selected = $derived(rows ? selectRows(rows, category, { search, filters: chosen, sort, desc, sources }) : []);
+  const selected = $derived(rows ? selectRows(ask.rows(rows, search), category, { search: ask.on ? "" : search, filters: chosen, sort, desc, sources }) : []);
   const pages = $derived(Math.max(1, Math.ceil(selected.length / PAGE_SIZE)));
   const pageNumber = $derived(Math.min(pages, Math.max(1, Number(params.get("page")) || 1)));
   const shown = $derived(selected.slice((pageNumber - 1) * PAGE_SIZE, pageNumber * PAGE_SIZE));
@@ -163,7 +170,9 @@
 
     <div class="tools">
       <label for="catalog-search" class="sr-only">{t.search(category.label)}</label>
-      <input id="catalog-search" type="search" placeholder={t.search(category.label)} bind:value={search} oninput={() => go({ q: search || null })} />
+      <SearchField search={ask} text={search} --field-width="min(100%, var(--select-width))">
+        <input id="catalog-search" type="search" placeholder={t.search(category.label)} bind:value={search} oninput={() => go({ q: search || null })} />
+      </SearchField>
       {#each filters as filter (filter.id)}
         <fieldset class="filter">
           <legend class="label">{filter.label}</legend>
@@ -332,10 +341,6 @@
     flex-wrap: wrap;
     align-items: flex-start;
     gap: var(--space-3) var(--space-5);
-  }
-
-  input[type="search"] {
-    width: min(100%, var(--select-width));
   }
 
   .filter {

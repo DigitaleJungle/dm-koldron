@@ -147,13 +147,8 @@
 
 {#snippet field(f: SettingsField)}
   {#if f.type === "switch"}
-    <div class="settings-name">
-      <div class="switch-name">
-        <Switch id={fieldId(f)} label={f.label} checked={draft[f.id] === true} onchange={(on) => (draft[f.id] = on)} />
-        {@render info(f)}
-      </div>
-      {#if f.help}<p class="settings-help under-switch">{f.help}</p>{/if}
-    </div>
+    {@render name(f)}
+    <Switch id={fieldId(f)} checked={draft[f.id] === true} onchange={(on) => (draft[f.id] = on)} />
   {:else if f.type === "choice" && f.options}
     {#if f.options.length <= 3}
       <div class="settings-name">
@@ -257,17 +252,6 @@
   label,
   .settings-name > span:not(.info-tip) {
     font-weight: var(--weight-medium);
-  }
-
-  .switch-name {
-    display: flex;
-    align-items: center;
-    gap: var(--space-1);
-  }
-
-  /* Under the switch's label, past the switch. */
-  .under-switch {
-    padding-left: calc(2 * var(--control-height-sm) - 2 * var(--space-1) + var(--space-3));
   }
 
   .number {

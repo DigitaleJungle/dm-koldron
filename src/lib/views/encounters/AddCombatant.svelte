@@ -11,6 +11,8 @@
 
 <script lang="ts">
   // + Combatant: a monster from the packs, a campaign character not yet in the fight, or a custom one.
+  import SearchField from "$lib/components/SearchField.svelte";
+  import { AddonSearch } from "$lib/stores/addonSearch.svelte";
   import { strings } from "$lib/strings";
   import { crText } from "$lib/views/library/catalog";
   import { MAX_NUMBER } from "./run";
@@ -30,10 +32,11 @@
   let ac = $state<number | null>(null);
   let initiative = $state<number | null>(null);
 
+  const ask = new AddonSearch(() => "combatant", () => ({ kinds: ["monsters"] }));
   const found = $derived.by(() => {
-    const q = search.trim().toLowerCase();
+    const q = ask.on ? "" : search.trim().toLowerCase();
     // A monster in more than one pack lists each version, with its source.
-    return monsters
+    return ask.rows(monsters, search)
       .filter((m) => !q || m.name.toLowerCase().includes(q))
       .flatMap((m) => versions(m).map((v) => ({ row: v, source: m.others.length ? v.source : null })))
       .slice(0, MAX_SHOWN);
@@ -75,11 +78,13 @@
 
   {#if kind === "monster"}
     <div class="monster-row">
-      <label class="grow">
-        <span class="label">{t.search}</span>
-        <!-- svelte-ignore a11y_autofocus: the dialog's first job is the search -->
-        <input class="text-field" type="search" autocomplete="off" bind:value={search} autofocus />
-      </label>
+      <div class="grow">
+        <label class="label" for="combatant-search">{t.search}</label>
+        <SearchField search={ask} text={search}>
+          <!-- svelte-ignore a11y_autofocus: the dialog's first job is the search -->
+          <input id="combatant-search" class="text-field" type="search" autocomplete="off" bind:value={search} autofocus />
+        </SearchField>
+      </div>
       <!-- Empty: the monster rolls its initiative when it's added. -->
       <label class="init">
         <span class="label">{t.initiative}</span>

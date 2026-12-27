@@ -12,6 +12,12 @@ const contents = [
 const shape = (search?: string) => booksOf(contents, search).map((b) => [b.name, b.chapters.map((c) => c.name)]);
 
 describe("booksOf", () => {
+  it("keeps only the chapters an addon's search found", () => {
+    const c = contents[1];
+    expect(booksOf(contents, "", new Set([`${c.pack}/${c.index}`])).flatMap((b) => b.chapters)).toEqual([c]);
+    expect(booksOf(contents, "", new Set())).toEqual([]);
+  });
+
   it("groups the chapters by book, in their order", () => {
     expect(shape()).toEqual([
       ["SRD 5.2.1", ["Playing the Game", "Combat"]],

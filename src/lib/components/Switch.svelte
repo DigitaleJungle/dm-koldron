@@ -1,19 +1,19 @@
 <script lang="ts">
-  // An on/off light switch with its label. A button with the switch role: Space or Enter flips it, like a click.
+  // An on/off light switch with its label; without `label`, the caller has a <label for={id}> elsewhere. A button with the switch role: Space or Enter flips it, like a click.
   let {
     id,
     label,
     checked,
     disabled = false,
     onchange,
-  }: { id: string; label: string; checked: boolean; disabled?: boolean; onchange: (checked: boolean) => void } = $props();
+  }: { id: string; label?: string; checked: boolean; disabled?: boolean; onchange: (checked: boolean) => void } = $props();
 </script>
 
 <div class="switch-row">
-  <button {id} type="button" role="switch" class="switch" aria-checked={checked} aria-labelledby="{id}-label" {disabled} onclick={() => onchange(!checked)}>
+  <button {id} type="button" role="switch" class="switch" aria-checked={checked} aria-labelledby={label ? `${id}-label` : undefined} {disabled} onclick={() => onchange(!checked)}>
     <span class="knob"></span>
   </button>
-  <label id="{id}-label" for={id}>{label}</label>
+  {#if label}<label id="{id}-label" for={id}>{label}</label>{/if}
 </div>
 
 <style>

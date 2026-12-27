@@ -140,6 +140,7 @@
   --icon-size: 20px;
   --icon-size-lg: 24px;
   --drawer-width: min(280px, 85vw);
+  --side-panel-width: min(400px, 100vw); /* an addon's panel over the screen */
   --settings-width: 960px;
   --campaign-dialog-width: 480px;
   --settings-height: 720px;

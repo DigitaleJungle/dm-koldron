@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.0] - 2026-12-27
+
+### Added
+
+- Addons can add a search button to the app's search fields: with it on, Enter asks the addon, and the list shows what it finds. In a campaign's own lists this needs a permission of its own.
+- Addons can add a side panel, opened with a button beside the global search, over any screen. Enter in the global search can send the text to it.
+- Addons can search and read rules, Catalog entries and homebrew, open an entry in the Library, and, with permission, read the open campaign's characters, encounters, sessions, locations and NPCs (never pictures or file paths).
+
+### Changed
+
+- Switches in an addon's settings sit at the right, with their name and help at the left like the other settings.
+
 ## [1.2.11] - 2026-12-26
 
 ### Added

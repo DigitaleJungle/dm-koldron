@@ -3,7 +3,7 @@
 //! where they came from.
 
 use crate::commands::campaigns::{self, active_dir};
-use crate::commands::catalog::{also, description_text, KINDS};
+use crate::commands::catalog::{actions_text, also, description_text, facts_text, KINDS};
 use crate::commands::rules::without_tag_urls;
 use crate::commands::addons::{search_entries, SearchEntry};
 use crate::commands::characters::{self, class_line};
@@ -44,7 +44,31 @@ pub struct Doc {
     pub hit: Hit,
     pub tags: String,
     pub body: String,
+    /// Pack content only: what an addon's search (`search_any`) finds and shows of it besides.
+    pub about: Option<About>,
 }
+
+/// More of a pack entry than the app's own search looks at: many monsters have no description to be found by.
+pub struct About {
+    /// Its type, size, rarity…, then its traits and actions.
+    pub text: String,
+    /// The start of all its text, so a reader can tell what it is.
+    pub excerpt: String,
+}
+
+/// An addon's search result (`search.query`).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct QueryHit {
+    #[serde(flatten)]
+    pub hit: Hit,
+    pub excerpt: String,
+}
+
+/// The longest excerpt, in characters.
+const EXCERPT_CHARS: usize = 400;
+/// The most words of one `search_any` that count.
+const MAX_ANY_WORDS: usize = 50;
 
 /// The index, with what it was built for: the switched-off packs and the `CHANGES` count. It's rebuilt when those change.
 type BuiltFor = (Vec<String>, u64);
@@ -69,7 +93,11 @@ pub fn pack_docs(packs: &[&Pack]) -> Vec<Doc> {
         .map(|(pack, kind, entry)| {
             let a = also(pack, kind, entry);
             let hit = Hit { kind: a.kind, pack: a.pack, source: a.source, index: a.index, name: a.name, chapter_index: a.chapter_index, chapter_name: a.chapter_name, campaign: None, detail: None, state: None };
-            Doc { hit, tags: String::new(), body: without_tag_urls(&description_text(entry)) }
+            let body = without_tag_urls(&description_text(entry));
+            let (facts, actions) = (facts_text(entry), without_tag_urls(&actions_text(entry)));
+            let all = format!("{facts}\n{body}\n{actions}");
+            let excerpt = all.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(EXCERPT_CHARS).collect();
+            Doc { hit, tags: String::new(), body, about: Some(About { text: format!("{facts}\n{actions}"), excerpt }) }
         })
         .filter(|d| d.hit.kind != "rule-sections" || d.hit.chapter_index.is_some())
         .collect()
@@ -86,6 +114,7 @@ fn character_docs(dirs: &campaigns::Dirs) -> Vec<Doc> {
             list.characters.into_iter().map(move |c| Doc {
                 tags: String::new(),
                 body: format!("{} {}", c.player, class_line(&c)),
+                about: None,
                 hit: Hit {
                     kind: "characters".into(),
                     pack: String::new(),
@@ -113,6 +142,7 @@ pub fn addon_docs(addons: Vec<(String, String, Vec<SearchEntry>)>, active: &Hash
                 let tags = e.tags.join(" · ");
                 Doc {
                     body: format!("{} {}", e.summary, e.text),
+                    about: None,
                     hit: Hit {
                         kind: format!("addon:{id}"),
                         pack: id.clone(),
@@ -138,16 +168,22 @@ pub fn build(docs: &[Doc]) -> Result<Connection, StorageError> {
     db.execute_batch(
         "CREATE VIRTUAL TABLE docs USING fts5(name, tags, body, kind UNINDEXED, pack UNINDEXED, source UNINDEXED,
             idx UNINDEXED, chapter_index UNINDEXED, chapter_name UNINDEXED, campaign UNINDEXED, state UNINDEXED,
-            tokenize = 'unicode61 remove_diacritics 2');",
+            tokenize = 'unicode61 remove_diacritics 2');
+         -- Apart from docs (same rowid), so it changes nothing in what the app's own search finds or how it ranks.
+         CREATE VIRTUAL TABLE about USING fts5(text, excerpt UNINDEXED, tokenize = 'unicode61 remove_diacritics 2');",
     )
     .map_err(sql_error)?;
     let tx = db.unchecked_transaction().map_err(sql_error)?;
     {
         let mut insert = tx.prepare("INSERT INTO docs VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)").map_err(sql_error)?;
-        for Doc { hit: h, tags, body } in docs {
+        let mut insert_about = tx.prepare("INSERT INTO about (rowid, text, excerpt) VALUES (?1, ?2, ?3)").map_err(sql_error)?;
+        for Doc { hit: h, tags, body, about } in docs {
             insert
                 .execute(params![h.name, tags, body, h.kind, h.pack, h.source, h.index, h.chapter_index, h.chapter_name, h.campaign, h.state])
                 .map_err(sql_error)?;
+            if let Some(about) = about {
+                insert_about.execute(params![tx.last_insert_rowid(), about.text, about.excerpt]).map_err(sql_error)?;
+            }
         }
     }
     tx.commit().map_err(sql_error)?;
@@ -183,21 +219,48 @@ pub fn search(db: &Connection, query: &str, limit: Option<u32>, campaign: Option
         .map_err(sql_error)?;
     let starts = escape_like(query.trim().to_lowercase()) + "%";
     let rows = select
-        .query_map(params![fts_query(&words), starts, limit.map_or(-1, i64::from), campaign, serde_json::to_string(off).map_err(|e| StorageError::Io(e.to_string()))?], |r| {
-            Ok(Hit {
-                kind: r.get(0)?,
-                pack: r.get(1)?,
-                source: r.get(2)?,
-                index: r.get(3)?,
-                name: r.get(4)?,
-                chapter_index: r.get(5)?,
-                chapter_name: r.get(6)?,
-                campaign: r.get(7)?,
-                detail: Some(r.get::<_, String>(8)?).filter(|t| !t.is_empty()),
-                state: r.get(9)?,
-            })
-        })
+        .query_map(params![fts_query(&words), starts, limit.map_or(-1, i64::from), campaign, serde_json::to_string(off).map_err(|e| StorageError::Io(e.to_string()))?], hit_of)
         .map_err(sql_error)?;
+    rows.collect::<Result<_, _>>().map_err(sql_error)
+}
+
+/// A `Hit` from a row of kind, pack, source, idx, name, chapter_index, chapter_name, campaign, tags, state.
+fn hit_of(r: &rusqlite::Row) -> rusqlite::Result<Hit> {
+    Ok(Hit {
+        kind: r.get(0)?,
+        pack: r.get(1)?,
+        source: r.get(2)?,
+        index: r.get(3)?,
+        name: r.get(4)?,
+        chapter_index: r.get(5)?,
+        chapter_name: r.get(6)?,
+        campaign: r.get(7)?,
+        detail: Some(r.get::<_, String>(8)?).filter(|t| !t.is_empty()),
+        state: r.get(9)?,
+    })
+}
+
+/// An addon's search (`search.query`): what matches any of the words, as word prefixes, best first. Pack content only
+/// (rules, Catalog entries, homebrew): only that has an `about`, so never campaign data or another addon's entries.
+/// `kinds`: only these kinds of entry.
+pub fn search_any(db: &Connection, query: &str, limit: u32, kinds: Option<&[String]>) -> Result<Vec<QueryHit>, StorageError> {
+    let any = words(query).iter().take(MAX_ANY_WORDS).map(|w| format!("\"{w}\"*")).collect::<Vec<_>>().join(" OR ");
+    if any.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut select = db
+        .prepare_cached(
+            "WITH found(id, score) AS MATERIALIZED (
+                 SELECT rowid, bm25(docs, 10.0, 3.0, 1.0) FROM docs WHERE docs MATCH ?1
+                 UNION ALL SELECT rowid, bm25(about) FROM about WHERE about MATCH ?1)
+             SELECT d.kind, d.pack, d.source, d.idx, d.name, d.chapter_index, d.chapter_name, d.campaign, d.tags, d.state, a.excerpt
+             FROM (SELECT id, sum(score) AS score FROM found GROUP BY id) f JOIN docs d ON d.rowid = f.id JOIN about a ON a.rowid = f.id
+             WHERE ?3 IS NULL OR d.kind IN (SELECT value FROM json_each(?3))
+             ORDER BY f.score, d.name LIMIT ?2",
+        )
+        .map_err(sql_error)?;
+    let kinds = kinds.map(serde_json::to_string).transpose().map_err(|e| StorageError::Io(e.to_string()))?;
+    let rows = select.query_map(params![any, limit, kinds], |r| Ok(QueryHit { hit: hit_of(r)?, excerpt: r.get(10)? })).map_err(sql_error)?;
     rows.collect::<Result<_, _>>().map_err(sql_error)
 }
 
@@ -213,7 +276,7 @@ fn escape_like(text: String) -> String {
 
 /// Runs `work` on the index for the switched-on packs, building it first when it's missing or they changed.
 /// Blocking: call it inside `blocking`.
-fn with_index<T>(app: &AppHandle, work: impl FnOnce(&Connection) -> Result<T, StorageError>) -> Result<T, StorageError> {
+pub fn with_index<T>(app: &AppHandle, work: impl FnOnce(&Connection) -> Result<T, StorageError>) -> Result<T, StorageError> {
     let wanted = (disabled(app)?, CHANGES.load(Ordering::SeqCst));
     let mut index = INDEX.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if index.as_ref().is_none_or(|(built_for, _)| *built_for != wanted) {
@@ -296,6 +359,28 @@ mod tests {
         let ids = |campaign| search(&db, "harbour", None, campaign, &[]).unwrap().into_iter().map(|h| (h.index, h.campaign.unwrap_or_default())).collect::<Vec<_>>();
         assert_eq!(ids(Some("a")), [("1".to_string(), "a".to_string())]);
         assert_eq!(ids(None).len(), 2, "everything: both active campaigns, not the deleted one");
+    }
+
+    #[test]
+    fn an_addon_s_search_finds_any_word_in_pack_content_only_and_says_what_a_monster_is() {
+        let (packs, _) = load_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../packs")).unwrap();
+        let mut docs = pack_docs(&packs.iter().collect::<Vec<_>>());
+        let entry = SearchEntry { id: "1".into(), name: "Ankheg notes".into(), tags: vec![], summary: String::new(), text: String::new(), state: None, campaign: None };
+        docs.extend(addon_docs(vec![("shelf".into(), "Shelf".into(), vec![entry])], &HashSet::new()));
+        let db = build(&docs).unwrap();
+        let hits = search_any(&db, "zzzqx tunneler ankheg", 300, None).unwrap();
+        assert_eq!((hits[0].hit.name.as_str(), hits[0].hit.kind.as_str()), ("Ankheg", "monsters"));
+        assert!(hits[0].excerpt.starts_with("Large monstrosity, unaligned, CR 2, burrow Tunneler"), "{}", hits[0].excerpt);
+        assert!(hits.iter().all(|h| h.hit.kind != "addon:shelf" && h.excerpt.chars().count() <= EXCERPT_CHARS));
+        // By its type, which the app's own search doesn't look at.
+        assert!(search_any(&db, "monstrosity", 300, None).unwrap().iter().any(|h| h.hit.name == "Ankheg"));
+        assert!(!names(&db, "monstrosity", None).contains(&"Ankheg".to_string()));
+        assert_eq!(search_any(&db, "fire", 3, None).unwrap().len(), 3);
+        let spells = search_any(&db, "fire", 300, Some(&["spells".into()])).unwrap();
+        assert!(!spells.is_empty() && spells.iter().all(|h| h.hit.kind == "spells"));
+        for query in ["", "\"", "* OR", "NEAR("] {
+            assert!(search_any(&db, query, 3, None).is_ok(), "{query:?}");
+        }
     }
 
     fn names(db: &Connection, query: &str, limit: Option<u32>) -> Vec<String> {

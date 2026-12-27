@@ -123,6 +123,8 @@ describe("sessions", () => {
     expect(rows([])).toEqual(["0:crypt"]);
     expect(rows(["crypt"])).toEqual(["0:crypt", "1:oss", "1:vault"]);
     expect(rows([], "VAU")).toEqual(["0:crypt", "1:vault"]); // a match with its parents, open
+    expect(treeRows(w.locations, new Set(), "", new Set(["vault"])).map((r) => r.entry.id)).toEqual(["crypt", "vault"]); // found by an addon
+    expect(treeRows(w.locations, new Set(), "", new Set())).toEqual([]);
     expect(treeRows(w.locations, new Set())[0].kids).toBe(2);
     expect(treeOrder([{ ...newLocation("Lost", "gone"), id: "lost" }]).map((r) => r.depth)).toEqual([0]); // parent gone: top
   });

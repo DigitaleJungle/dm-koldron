@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Picture } from "./campaigns";
 import type { Character } from "./characters";
 import type { PackSummary } from "./packs";
+import type { QueryHit } from "./search";
 
 /** Mirrors `AddonSummary` in src-tauri/src/commands/addons.rs. An addon with `errors` isn't loaded. */
 export type AddonSummary = {
@@ -36,6 +37,14 @@ export type AddonSummary = {
    * addon folder: its text is `worldIconSvg`), showing `entry` (`{ campaign, kind, id, name }` in its context). */
   world: { label: string; icon: string; entry: string } | null;
   worldIconSvg: string | null;
+  /** A button in the app's search fields named `label` with the icon `icon` (a Tabler name, or an .svg file in the addon
+   * folder: its text is `searchIconSvg`), which asks the addon; `class` is on the field while the button is on. */
+  search: { label: string; icon: string; class: string | null } | null;
+  searchIconSvg: string | null;
+  /** Whether it also shows in a campaign's own lists (`search:campaign`). */
+  searchCampaign: boolean;
+  /** A panel at the window's right side, over any screen, opened by a button named `label` with the Tabler icon `icon`. */
+  panel: { label: string; icon: string; entry: string } | null;
   /** The campaigns the addon showed (true) or hid (false) that screen in (`campaign.setVisible`); others follow its
    * `visible`. */
   campaignVisibility: Record<string, boolean>;
@@ -302,6 +311,20 @@ export function addonDownloadFile(addon: string, folder: string, path: string, u
 
 export function addonSetSearch(addon: string, entries: unknown[]): Promise<void> {
   return invoke("addon_set_search", { addon, entries });
+}
+
+export function addonQuerySearch(addon: string, query: string, limit: number, kinds: string[] | null): Promise<QueryHit[]> {
+  return invoke("addon_query_search", { addon, query, limit, kinds });
+}
+
+/** One entry `search.query` finds, whole, as its pack has it; `related`: what belongs to it (a class's features…). */
+export function addonReadEntry(addon: string, kind: string, pack: string, index: string): Promise<{ pack: string; source: string; entry: object; related: object[] }> {
+  return invoke("addon_read_entry", { addon, kind, pack, index });
+}
+
+/** What a campaign holds (`characters`, `encounters`, `sessions` or `world`), without its pictures. */
+export function addonReadCampaign(addon: string, campaign: string, what: string): Promise<unknown> {
+  return invoke("addon_read_campaign", { addon, campaign, what });
 }
 
 export function addonSecretGet(addon: string, name: string): Promise<string | null> {

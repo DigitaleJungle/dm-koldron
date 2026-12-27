@@ -1,12 +1,17 @@
 <script lang="ts">
   // The global search bar: while typing, a dropdown of the best 8 results. Arrow keys move, Enter opens the
   // highlighted result (or the search screen when none is), Escape closes. A combobox with a listbox (WAI-ARIA).
+  // With an addon's search on (SearchField), nothing shows while typing and Enter asks it in its side panel.
   import { goto } from "$app/navigation";
   import { searchAll, type SearchHit } from "$lib/api/search";
   import { errorMessage } from "$lib/api/storage";
+  import { AddonSearch } from "$lib/stores/addonSearch.svelte";
   import { campaigns, libraryHome } from "$lib/stores/campaigns.svelte";
   import { strings } from "$lib/strings";
   import { hitAddress, hitMeta, searchAddress } from "$lib/views/search/search";
+  import { askPanel } from "$lib/stores/addonSidePanel.svelte";
+  import SearchField from "./SearchField.svelte";
+  import SidePanelButtons from "./SidePanelButtons.svelte";
 
   let { large = false }: { large?: boolean } = $props();
 
@@ -22,10 +27,16 @@
   // Inside a campaign (also in the Library opened from it): its characters (and the packs), not other campaigns'.
   const campaign = $derived(campaigns.scope ?? undefined);
 
+  const ask = new AddonSearch(() => "global", () => ({ panel: true }));
+  function askAddon() {
+    if (ask.addon) askPanel(ask.addon.id, query);
+    query = "";
+  }
+
   async function find() {
     const mine = ++asked;
     active = -1;
-    open = !!query.trim();
+    open = !!query.trim() && !ask.on;
     if (!open) return void (hits = []);
     try {
       const found = await searchAll(query, 8, campaign);
@@ -60,25 +71,28 @@
   }
 </script>
 
+<div class="with-panels">
 <div class="search-bar" class:large {onfocusout}>
   <label for="{id}-input" class="sr-only">{t.label}</label>
-  <i class="ti ti-search" aria-hidden="true"></i>
-  <input
-    id="{id}-input"
-    type="search"
-    role="combobox"
-    autocomplete="off"
-    spellcheck="false"
-    placeholder={t.placeholder}
-    aria-autocomplete="list"
-    aria-controls="{id}-list"
-    aria-expanded={open}
-    aria-activedescendant={open && active >= 0 ? `${id}-${active}` : undefined}
-    bind:value={query}
-    oninput={find}
-    onfocus={() => (open = !!query.trim())}
-    {onkeydown}
-  />
+  <SearchField search={ask} text={query} quiet onask={askAddon} ontoggle={find}>
+    <i class="ti ti-search" aria-hidden="true"></i>
+    <input
+      id="{id}-input"
+      type="search"
+      role="combobox"
+      autocomplete="off"
+      spellcheck="false"
+      placeholder={t.placeholder}
+      aria-autocomplete="list"
+      aria-controls="{id}-list"
+      aria-expanded={open}
+      aria-activedescendant={open && active >= 0 ? `${id}-${active}` : undefined}
+      bind:value={query}
+      oninput={find}
+      onfocus={() => (open = !!query.trim() && !ask.on)}
+      {onkeydown}
+    />
+  </SearchField>
   <div class="dropdown" hidden={!open}>
     {#if error}
       <p class="message error" role="alert">{error}</p>
@@ -105,11 +119,20 @@
     </ul>
   </div>
 </div>
+<SidePanelButtons />
+</div>
 
 <style>
+  .with-panels {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
   .search-bar {
     position: relative;
-    width: 100%;
+    flex: 1;
+    min-width: 0;
   }
 
   .ti-search {

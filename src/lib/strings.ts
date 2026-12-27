@@ -1047,6 +1047,7 @@ export const strings = {
     error: (reason: string) => `Search failed. ${reason}`,
     inCampaign: (name: string) => `In ${name}`,
     everything: "Search everything",
+    badAnswer: (addon: string) => `${addon} gave an answer that couldn't be used.`,
   },
 
   preview: {
@@ -1226,6 +1227,9 @@ export const strings = {
         "files:read": "Read files you choose",
         secrets: "Keep secrets, such as API keys, in the system keychain",
         search: "Add entries to search",
+        "search:read": "Search your rules and homebrew",
+        "search:campaign": "Read a campaign's characters, encounters, locations and NPCs when you ask it something in their search fields",
+        "campaign:read": "Read the open campaign: its characters, encounters, sessions, locations and NPCs, secrets included",
         "campaigns:read": "See the names of your campaigns",
         homebrew: "Fill in homebrew forms for you to save",
         "world:write": "Add pictures to NPCs and locations",

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { SvelteSet } from "svelte/reactivity";
+  import SearchField from "$lib/components/SearchField.svelte";
+  import { AddonSearch } from "$lib/stores/addonSearch.svelte";
   import { strings } from "$lib/strings";
   import type { ContentsChapter } from "$lib/api/rules";
   import { booksOf } from "./rulesContents";
@@ -19,7 +21,13 @@
   const t = strings.library;
   const key = (c: ContentsChapter) => `${c.pack}/${c.index}`;
   let search = $state("");
-  const books = $derived(booksOf(contents, search));
+  const ask = new AddonSearch(() => "contents", () => ({ kinds: ["rule-sections"] }));
+  const found = $derived.by(() => {
+    const hits = ask.hits(search);
+    return hits && new Set(hits.map((h) => `${h.pack}/${h.chapterIndex}`));
+  });
+  const searching = $derived(ask.on ? !!found : !!search.trim());
+  const books = $derived(booksOf(contents, ask.on ? "" : search, found));
   // Book rows only help when there's more than one book; with one, its chapters are the list.
   const manyBooks = $derived(new Set(contents.map((c) => c.pack)).size > 1);
   const expanded = new SvelteSet<string>();
@@ -34,25 +42,27 @@
 
   const toggle = (set: SvelteSet<string>, id: string) => (set.has(id) ? set.delete(id) : set.add(id));
   // While searching, every book that matches shows its chapters.
-  const bookOpen = (pack: string) => !manyBooks || !!search.trim() || openBooks.has(pack);
+  const bookOpen = (pack: string) => !manyBooks || searching || openBooks.has(pack);
 </script>
 
 <nav aria-label={t.contents}>
-  <input
-    class="search"
-    type="search"
-    placeholder={t.searchContents}
-    aria-label={t.searchContents}
-    bind:value={search}
-    onkeydown={(e) => e.key === "Escape" && search && (e.preventDefault(), (search = ""))}
-  />
+  <SearchField search={ask} text={search}>
+    <input
+      class="search"
+      type="search"
+      placeholder={t.searchContents}
+      aria-label={t.searchContents}
+      bind:value={search}
+      onkeydown={(e) => e.key === "Escape" && search && (e.preventDefault(), (search = ""))}
+    />
+  </SearchField>
   {#if books.length === 0}
     <p class="none">{t.noContentsMatches}</p>
   {/if}
   {#each books as book (book.pack)}
     {@const open = bookOpen(book.pack)}
     {#if manyBooks}
-      <button class="item book" aria-expanded={open} disabled={!!search.trim()} onclick={() => toggle(openBooks, book.pack)}>
+      <button class="item book" aria-expanded={open} disabled={searching} onclick={() => toggle(openBooks, book.pack)}>
         <i class="ti {open ? 'ti-chevron-down' : 'ti-chevron-right'}" aria-hidden="true"></i>
         {book.name}
       </button>

@@ -5,10 +5,14 @@
 use crate::addons::{https_host, load_dir, read_new, Addon, Manifest, MANIFEST};
 use crate::commands::about::license_in;
 use crate::commands::campaigns::{active_dir, dirs, now_ms};
+use crate::commands::catalog;
 use crate::commands::characters::{self, Character, Editor};
+use crate::commands::encounters;
 use crate::commands::images;
 use crate::commands::search;
-use crate::commands::packs::{capped, disabled, installed_dir, loaded, lock_pack_change, reload, remove_installed, summaries, PackSummary};
+use crate::commands::sessions;
+use crate::commands::world;
+use crate::commands::packs::{capped, disabled, enabled, installed_dir, loaded, lock_pack_change, reload, remove_installed, summaries, PackSummary};
 use crate::packs::{self, safe_path, Invalid, NewPack};
 use crate::storage::{blocking, check_id, data_dir, write_atomic, write_atomic_bytes, StorageError};
 use serde::{Deserialize, Serialize};
@@ -130,6 +134,12 @@ pub struct AddonSummary {
     pub world: Option<crate::addons::WorldTab>,
     /// The text of the `world` tab's icon when it's an SVG file in the addon folder.
     pub world_icon_svg: Option<String>,
+    pub search: Option<crate::addons::SearchMode>,
+    /// The text of the `search` button's icon when it's an SVG file in the addon folder.
+    pub search_icon_svg: Option<String>,
+    /// Whether that button also shows in a campaign's own lists, whose texts its addon then gets (`search:campaign`).
+    pub search_campaign: bool,
+    pub panel: Option<crate::addons::SidePanel>,
     /// The campaigns the addon showed (true) or hid (false) its `campaign` screen in; others follow the manifest's
     /// `visible`.
     pub campaign_visibility: BTreeMap<String, bool>,
@@ -165,6 +175,10 @@ fn summary(addon: &Addon, data: &Path) -> AddonSummary {
         campaign_icon_svg: m.campaign.as_ref().and_then(|c| crate::addons::svg_icon(&addon.folder, &c.icon)),
         world_icon_svg: m.world.as_ref().and_then(|w| crate::addons::svg_icon(&addon.folder, &w.icon)),
         world: m.world.clone(),
+        search_icon_svg: m.search.as_ref().and_then(|s| crate::addons::svg_icon(&addon.folder, &s.icon)),
+        search: m.search.clone(),
+        search_campaign: addon.allows("search:campaign"),
+        panel: m.panel.clone(),
         campaign_visibility: campaign_visibility(data, &m.id),
         library_visible: library_visible(data, &m.id),
         license_text: license_in(&addon.folder),
@@ -203,6 +217,10 @@ fn summaries_of(on_disk: &Loaded, running: &[Addon], data: &Path) -> Vec<AddonSu
         campaign_icon_svg: None,
         world: None,
         world_icon_svg: None,
+        search: None,
+        search_icon_svg: None,
+        search_campaign: false,
+        panel: None,
         campaign_visibility: BTreeMap::new(),
         library_visible: true,
         errors: capped(&i.errors),
@@ -634,6 +652,96 @@ pub async fn addon_set_search(app: AppHandle, addon: String, entries: Vec<Search
         write_atomic(&file, &json)?;
         search::changed();
         Ok(())
+    })
+    .await
+}
+
+/// `search.query`: the most results one call gives, and the longest text it takes, in characters.
+const MAX_QUERY_HITS: u32 = 300;
+const MAX_QUERY: usize = 2_000;
+
+/// `search.query`: the pack content (rules, Catalog, homebrew) that matches any word of `query`, best first.
+#[tauri::command]
+pub async fn addon_query_search(app: AppHandle, addon: String, query: String, limit: u32, kinds: Option<Vec<String>>) -> Result<Vec<search::QueryHit>, StorageError> {
+    blocking(move || {
+        require(self::addon(&app, &addon)?, "search:read")?;
+        if query.chars().count() > MAX_QUERY {
+            return Err(StorageError::Invalid(format!("search.query takes at most {MAX_QUERY} characters.")));
+        }
+        search::with_index(&app, |db| search::search_any(db, &query, limit.min(MAX_QUERY_HITS), kinds.as_deref()))
+    })
+    .await
+}
+
+/// `packs.readEntry`: one entry `search.query` finds, whole, as its pack has it.
+#[derive(Debug, Serialize)]
+pub struct PackEntryRead {
+    pub pack: String,
+    pub source: String,
+    pub entry: Value,
+    /// Entries that belong to it: a class's levels and features, a species' traits.
+    pub related: Vec<Value>,
+}
+
+fn read_entry(packs: &[&packs::Pack], kind: &str, pack: &str, index: &str) -> Result<PackEntryRead, StorageError> {
+    if kind == "rule-sections" {
+        let found = packs.iter().find(|p| p.manifest.id == pack);
+        let section = found.and_then(|p| p.entries.get(kind)?.iter().find(|s| s.get("index").and_then(Value::as_str) == Some(index)));
+        let (Some(p), Some(s)) = (found, section) else {
+            return Err(StorageError::NotFound(format!("No rule section \"{index}\" in the switched-on packs.")));
+        };
+        return Ok(PackEntryRead { pack: pack.into(), source: p.manifest.name.clone(), entry: Value::Object(s.clone()), related: Vec::new() });
+    }
+    let found = catalog::entry(packs, kind, pack, index)?;
+    Ok(PackEntryRead { pack: found.pack, source: found.source, entry: Value::Object(found.entry), related: found.related.into_iter().map(|r| Value::Object(r.entry)).collect() })
+}
+
+#[tauri::command]
+pub async fn addon_read_entry(app: AppHandle, addon: String, kind: String, pack: String, index: String) -> Result<PackEntryRead, StorageError> {
+    blocking(move || {
+        require(self::addon(&app, &addon)?, "search:read")?;
+        read_entry(&enabled(&loaded(&app)?.0, &disabled(&app)?), &kind, &pack, &index)
+    })
+    .await
+}
+
+/// Takes the pictures out: an addon never gets a path on the computer.
+fn without_pictures(value: &mut Value) {
+    match value {
+        Value::Object(fields) => {
+            fields.retain(|name, _| !["picture", "pictures", "portrait", "map", "images"].contains(&name.as_str()));
+            fields.values_mut().for_each(without_pictures);
+        }
+        Value::Array(items) => items.iter_mut().for_each(without_pictures),
+        _ => {}
+    }
+}
+
+/// What the DM keeps in the campaign in `dir`, as saved, without its pictures.
+fn read_campaign(dir: &Path, what: &str) -> Result<Value, StorageError> {
+    let mut value = match what {
+        "characters" => serde_json::to_value(characters::list(dir)?.characters),
+        "encounters" => serde_json::to_value(encounters::list(dir)?.encounters),
+        "sessions" => serde_json::to_value(sessions::read_all(dir)?),
+        // Not as the editor loads it (`get_world`): that removes pictures nothing saved refers to, and the DM may be
+        // editing. An older campaign's world is brought up to date first, as there.
+        "world" => {
+            world::migrate(dir, now_ms())?;
+            serde_json::to_value(world::read(dir)?)
+        }
+        _ => return Err(StorageError::Invalid("campaign.read reads \"characters\", \"encounters\", \"sessions\" or \"world\".".into())),
+    }
+    .map_err(|e| StorageError::Io(e.to_string()))?;
+    without_pictures(&mut value);
+    Ok(value)
+}
+
+/// `campaign.read`
+#[tauri::command]
+pub async fn addon_read_campaign(app: AppHandle, addon: String, campaign: String, what: String) -> Result<Value, StorageError> {
+    blocking(move || {
+        require(self::addon(&app, &addon)?, "campaign:read")?;
+        read_campaign(&active_dir(&dirs(&app)?, &campaign)?, &what)
     })
     .await
 }
@@ -2136,6 +2244,42 @@ pub fn restart_app(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_entry_is_read_whole_with_what_belongs_to_it() {
+        let (packs, _) = packs::load_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../packs")).unwrap();
+        let on: Vec<_> = packs.iter().collect();
+        let ankheg = read_entry(&on, "monsters", "srd", "ankheg").unwrap();
+        assert!(ankheg.entry["actions"].is_array() && ankheg.source == "SRD 5.2.1");
+        assert!(!read_entry(&on, "classes", "srd", "wizard").unwrap().related.is_empty());
+        assert_eq!(read_entry(&on, "rule-sections", "srd", "proficiency").unwrap().entry["name"], "Proficiency");
+        for (kind, index) in [("rule-sections", "nope"), ("monsters", "nope"), ("levels", "wizard-1")] {
+            assert!(read_entry(&on, kind, "srd", index).is_err(), "{kind}/{index}");
+        }
+        assert!(read_entry(&[], "rule-sections", "srd", "proficiency").is_err());
+    }
+
+    #[test]
+    fn a_campaign_is_read_without_paths_on_the_computer() {
+        let mut world = serde_json::json!({ "npcs": [{ "name": "Ada", "portrait": { "path": "C:/x.png" } }], "locations": [{ "name": "Mill", "map": { "path": "C:/m.png" }, "images": ["1.png"], "pictures": [{ "path": "C:/1.png" }], "pins": [{ "title": "Door" }] }] });
+        without_pictures(&mut world);
+        assert_eq!(world, serde_json::json!({ "npcs": [{ "name": "Ada" }], "locations": [{ "name": "Mill", "pins": [{ "title": "Door" }] }] }));
+    }
+
+    #[test]
+    fn reading_a_campaign_leaves_a_picture_that_isn_t_saved_yet() {
+        let dir = temp_dir("read-campaign");
+        fs::write(dir.join(world::FILE), r#"{ "version": 1, "locations": [{ "id": "mill", "name": "Mill" }] }"#).unwrap();
+        let added = dir.join("locations").join("mill").join("new.jpg");
+        fs::create_dir_all(added.parent().unwrap()).unwrap();
+        fs::write(&added, b"x").unwrap();
+        assert_eq!(read_campaign(&dir, "world").unwrap()["locations"][0]["name"], "Mill");
+        assert!(added.exists());
+        for what in ["characters", "encounters", "sessions"] {
+            assert_eq!(read_campaign(&dir, what).unwrap(), serde_json::json!([]), "{what}");
+        }
+        assert!(read_campaign(&dir, "secrets").is_err());
+    }
 
     #[test]
     fn a_homebrew_draft_is_a_known_kind_and_an_object_of_limited_size() {

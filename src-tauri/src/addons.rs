@@ -14,7 +14,7 @@ pub const API: u32 = 1;
 pub const MANIFEST: &str = "addon.json";
 /// The Settings sections an addon may add a panel to.
 const SETTINGS_SECTIONS: [&str; 3] = ["rules", "library", "integrations"];
-const PERMISSIONS: [&str; 12] = ["packs:read", "packs:write", "characters:write", "folders:read", "folders:write", "files:read", "secrets", "search", "campaigns:read", "homebrew", "world:write", "auth"];
+const PERMISSIONS: [&str; 15] = ["packs:read", "packs:write", "characters:write", "folders:read", "folders:write", "files:read", "secrets", "search", "search:read", "search:campaign", "campaign:read", "campaigns:read", "homebrew", "world:write", "auth"];
 /// The longest label an addon's Add character item, Library tab, Home widget or campaign screen may have.
 const MAX_LABEL: usize = 40;
 /// The largest SVG file a campaign screen's `icon` may be.
@@ -51,9 +51,36 @@ pub struct Manifest {
     pub campaign: Option<CampaignScreen>,
     /// A tab in the editor of a campaign's NPCs and locations, labelled `label` with the icon `icon`, showing `entry`.
     pub world: Option<WorldTab>,
+    /// A way of its own to search, switched on by a button in the app's search fields; its background page answers.
+    pub search: Option<SearchMode>,
+    /// A panel at the window's right side, over any screen, labelled `label` with the icon `icon`, showing `entry`.
+    pub panel: Option<SidePanel>,
     /// Its GitHub repository, `https://github.com/<owner>/<repo>`: Settings → Addons offers its latest release's .zip
     /// when that's a newer version (`commands/addon_updates.rs`).
     pub github: Option<String>,
+}
+
+/// An addon's panel over the screen, opened by a button next to the global search bar.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SidePanel {
+    pub label: String,
+    /// A Tabler icon's name.
+    pub icon: String,
+    pub entry: String,
+}
+
+/// An addon's button in the app's search fields, shown while the addon says so (`search.setVisible`).
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SearchMode {
+    /// The button's name.
+    pub label: String,
+    /// A Tabler icon's name, or an .svg file in the addon folder, shown in its own colours.
+    pub icon: String,
+    /// A class of the app's own styles, put on a search field while the button is on.
+    #[serde(default)]
+    pub class: Option<String>,
 }
 
 /// An addon's tab in the NPC and location editors (`{ campaign, kind, id, name }` in its context).
@@ -426,6 +453,25 @@ fn check(m: &Manifest, folder: &Path, folder_name: &str) -> Vec<String> {
         check_page("world", &tab.entry, folder, &mut errors);
         check_icon("world", &tab.icon, folder, &mut errors);
     }
+    if let Some(panel) = &m.panel {
+        check_label("panel", &panel.label, &mut errors);
+        check_page("panel", &panel.entry, folder, &mut errors);
+        if panel.icon.ends_with(".svg") {
+            errors.push(format!("panel: the icon \"{}\" must be an icon name.", panel.icon));
+        } else {
+            check_icon("panel", &panel.icon, folder, &mut errors);
+        }
+    }
+    if let Some(search) = &m.search {
+        check_label("search", &search.label, &mut errors);
+        check_icon("search", &search.icon, folder, &mut errors);
+        if search.class.as_deref().is_some_and(|c| !plain_id(c)) {
+            errors.push("search: the class must be 1–64 letters, digits, '-' or '_'.".into());
+        }
+        if m.background.is_none() {
+            errors.push("search: the addon needs a background page to answer.".into());
+        }
+    }
     if let Some(url) = m.github.as_deref().filter(|url| github_repo(url).is_none()) {
         errors.push(format!("github: \"{url}\" must be a repository's address, https://github.com/<owner>/<repo>."));
     }
@@ -598,7 +644,9 @@ mod tests {
             "library": { "label": "Tab", "entry": "ui/settings.html", "sidebar": true },
             "home": { "label": "Widget", "entry": "ui/settings.html" },
             "campaign": { "label": "Lore", "icon": "map-2", "entry": "ui/settings.html", "sidebar": true },
-            "world": { "label": "Lore", "icon": "world", "entry": "ui/settings.html" }
+            "world": { "label": "Lore", "icon": "world", "entry": "ui/settings.html" },
+            "search": { "label": "Ask", "icon": "sparkles", "class": "search-accent" },
+            "panel": { "label": "Chat", "icon": "message-chatbot", "entry": "ui/settings.html" }
         })
     }
 
@@ -619,6 +667,8 @@ mod tests {
         bad["home"] = serde_json::json!({ "label": "", "entry": "ui/home.js" });
         bad["campaign"] = serde_json::json!({ "label": "Lore", "icon": "ti ti-map\"", "entry": "../lore.html" });
         bad["world"] = serde_json::json!({ "label": "", "icon": "ui/mark.svg", "entry": "ui/world.html" });
+        bad["search"] = serde_json::json!({ "label": "", "icon": "../mark.svg", "class": "a b" });
+        bad["panel"] = serde_json::json!({ "label": "", "icon": "ui/mark.svg", "entry": "../chat.html" });
         write_addon(&dir, "broken", bad);
         let (addons, invalid) = load_dir(&dir).unwrap();
         assert_eq!(addons.len(), 1);
@@ -628,12 +678,13 @@ mod tests {
         assert!(addons[0].manifest.campaign.as_ref().is_some_and(|c| c.sidebar && c.icon == "map-2" && c.visible));
         assert!(addons[0].manifest.library.as_ref().unwrap().sidebar);
         assert_eq!(addons[0].manifest.world.as_ref().map(|w| w.icon.as_str()), Some("world"));
+        assert_eq!(addons[0].manifest.search.as_ref().and_then(|s| s.class.as_deref()), Some("search-accent"));
         assert_eq!(addons[0].manifest.settings[1].label.as_deref(), Some("Service"));
         assert_eq!((invalid[0].folder.as_str(), invalid[0].name.as_deref()), ("broken", Some("Importer")));
         // api, id, 6 permissions, section, entry, a panel label, a second library panel, label, characters page, an unknown owned
         // field, background page, start page, preview page, library label and page, home label and page, campaign page
-        // and icon, world label, page and icon
-        assert_eq!(invalid[0].errors.len(), 27, "{:?}", invalid[0].errors);
+        // and icon, world label, page and icon, search label, icon and class, panel label, page and icon
+        assert_eq!(invalid[0].errors.len(), 33, "{:?}", invalid[0].errors);
     }
 
     #[test]

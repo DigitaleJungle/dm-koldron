@@ -7,10 +7,14 @@
   import { addons, loadAddons } from "$lib/stores/addons.svelte";
   import { page } from "$app/state";
   import BackButton from "$lib/components/BackButton.svelte";
+  import SearchField from "$lib/components/SearchField.svelte";
+  import SidePanelButtons from "$lib/components/SidePanelButtons.svelte";
   import SettingsButton from "$lib/components/SettingsButton.svelte";
   import { settingsClosed } from "$lib/components/SettingsDialog.svelte";
   import { searchAll, type SearchHit } from "$lib/api/search";
   import { errorMessage } from "$lib/api/storage";
+  import { AddonSearch } from "$lib/stores/addonSearch.svelte";
+  import { askPanel } from "$lib/stores/addonSidePanel.svelte";
   import { campaigns, libraryHome, refreshCampaigns } from "$lib/stores/campaigns.svelte";
   import { gotoReplacing, keepScroll } from "$lib/stores/history.svelte";
   import { strings } from "$lib/strings";
@@ -33,6 +37,8 @@
   $effect(() => {
     if (campaign && !campaigns.list) refreshCampaigns();
   });
+  // An addon that searches: Enter asks it in its side panel; the results here go on as typed.
+  const ask = new AddonSearch(() => "global", () => ({ panel: true }));
   let hits = $state<SearchHit[] | null>(null); // null while searching
   let error = $state<string | null>(null);
   let asked = 0;
@@ -100,20 +106,23 @@
   <header class="top">
     <BackButton />
     <label for="search-input" class="sr-only">{t.label}</label>
-    <!-- svelte-ignore a11y_autofocus: the screen exists to type a search -->
-    <input
-      id="search-input"
-      type="search"
-      autocomplete="off"
-      spellcheck="false"
-      autofocus
-      placeholder={t.placeholder}
-      bind:value={query}
-      oninput={() => {
-        chosen = null;
-        refine({ q: query.trim() || null });
-      }}
-    />
+    <SearchField search={ask} text={query} quiet onask={() => ask.addon && askPanel(ask.addon.id, query)} --field-width="var(--start-width)">
+      <!-- svelte-ignore a11y_autofocus: the screen exists to type a search -->
+      <input
+        id="search-input"
+        type="search"
+        autocomplete="off"
+        spellcheck="false"
+        autofocus
+        placeholder={t.placeholder}
+        bind:value={query}
+        oninput={() => {
+          chosen = null;
+          refine({ q: query.trim() || null });
+        }}
+      />
+    </SearchField>
+    <SidePanelButtons />
   </header>
 
   {#if campaign}
@@ -223,8 +232,6 @@
   }
 
   .top input {
-    flex: 1;
-    max-width: var(--start-width);
     min-height: var(--control-height);
     padding: 0 var(--space-3);
     border: var(--border-width) solid var(--color-border-strong);

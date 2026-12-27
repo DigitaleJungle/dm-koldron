@@ -1,0 +1,143 @@
+<script lang="ts">
+  // Around a search field's <input>: at its right end, the button of an addon that searches (AddonSearch). While it's
+  // on, the field has the addon's class, and Enter sends the text to the addon instead of what it does otherwise.
+  // Without such an addon it's just the input. `--field-width` sets its width (else all there is).
+  import type { Snippet } from "svelte";
+  import type { AddonSearch } from "$lib/stores/addonSearch.svelte";
+  import { strings } from "$lib/strings";
+
+  let {
+    search,
+    text,
+    onask = () => void search.ask(text),
+    ontoggle,
+    quiet = false,
+    children,
+  }: {
+    search: AddonSearch;
+    text: string;
+    onask?: () => void;
+    ontoggle?: (on: boolean) => void;
+    /** The screen itself says that it's searching, or what went wrong. */
+    quiet?: boolean;
+    children: Snippet;
+  } = $props();
+
+  let box: HTMLElement | undefined = $state();
+  const addon = $derived(search.addon);
+
+  function onkeydowncapture(event: KeyboardEvent) {
+    if (event.key !== "Enter" || event.isComposing || !search.on || !text.trim() || !(event.target instanceof HTMLInputElement)) return;
+    if (search.answered(text) && !search.error) return; // Enter does what it does in this field
+    event.preventDefault();
+    event.stopPropagation();
+    if (!search.asking(text)) onask();
+  }
+
+  function toggle() {
+    search.on = !search.on;
+    ontoggle?.(search.on);
+    box?.querySelector("input")?.focus();
+  }
+</script>
+
+<div class={["search-field", addon && "with-button", search.on && addon?.search?.class]}>
+  <!-- svelte-ignore a11y_no_static_element_interactions: only listens for Enter from the field in it -->
+  <div class="box" bind:this={box} {onkeydowncapture}>
+    {@render children()}
+    {#if addon?.search}
+      <button type="button" class="mode" aria-pressed={search.on} aria-label={addon.search.label} title={addon.search.label} onclick={toggle}>
+        {#if addon.searchIconSvg}
+          <!-- As an image: nothing in the file runs. -->
+          <img src="data:image/svg+xml,{encodeURIComponent(addon.searchIconSvg)}" alt="" />
+        {:else}
+          <i class="ti ti-{addon.search.icon}" aria-hidden="true"></i>
+        {/if}
+      </button>
+    {/if}
+  </div>
+  {#if !quiet}
+    <p class="note" role="status">{search.running ? strings.search.loading : ""}</p>
+    {#if search.error}<p class="note error" role="alert">{search.error}</p>{/if}
+  {/if}
+</div>
+
+<style>
+  .search-field {
+    flex: 0 1 auto;
+    width: var(--field-width, 100%);
+    min-width: 0;
+  }
+
+  .box {
+    position: relative;
+  }
+
+  .box > :global(input) {
+    width: 100%;
+  }
+
+  .with-button > .box > :global(input) {
+    padding-right: calc(var(--control-height) + var(--space-1));
+  }
+
+  .mode {
+    position: absolute;
+    top: 50%;
+    right: var(--space-1);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--control-height-sm);
+    height: var(--control-height-sm);
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    transform: translateY(-50%);
+  }
+
+  .mode:hover {
+    background: var(--color-surface-sunken);
+  }
+
+  .mode img {
+    width: 20px;
+    height: 20px;
+    filter: grayscale(1);
+  }
+
+  .mode:is(:hover, [aria-pressed="true"]) img {
+    filter: none;
+  }
+
+  .mode[aria-pressed="true"] {
+    color: var(--color-accent);
+  }
+
+  /* The class an addon can ask for (its manifest's `search.class`). */
+  .search-field:global(.search-accent) > .box > :global(input) {
+    border-color: var(--color-accent);
+    box-shadow: 0 0 0 var(--border-width) var(--color-accent);
+  }
+
+  .search-field:global(.search-accent) > .box > :global(.ti-search) {
+    color: var(--color-accent);
+  }
+
+  .note {
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .note:empty {
+    display: none;
+  }
+
+  .error {
+    color: var(--color-danger);
+  }
+</style>

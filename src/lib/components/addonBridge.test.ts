@@ -17,6 +17,9 @@ vi.mock("$lib/api/addons", () => ({
   addonSetLibraryVisible: vi.fn(async () => undefined),
   addonSecretSet: vi.fn(async () => undefined),
   addonSetSearch: vi.fn(async () => undefined),
+  addonQuerySearch: vi.fn(async () => []),
+  addonReadEntry: vi.fn(async () => ({})),
+  addonReadCampaign: vi.fn(async () => []),
   addonOpenExternal: vi.fn(async () => undefined),
   addonAuthSignIn: vi.fn(async () => ({ redirectUri: "http://127.0.0.1:5/auth/callback", params: { code: "c" } })),
   addonAuthCancel: vi.fn(async () => undefined),
@@ -34,10 +37,10 @@ vi.mock("$lib/api/addons", () => ({
 }));
 
 import { registerBackground } from "$lib/stores/addonRequests";
-import { addonAuthSignIn, addonCheckRequest, addonFetch, addonHomebrewDraft, addonHomebrewPicture, addonPutImages, addonReadOpened, addonOpenExternal, addonSetCampaignVisible, addonPutFile, addonSecretSet, addonSetSearch, addonSetCharacterPicture, addonSetLibraryVisible, addonStorageSet } from "$lib/api/addons";
+import { addonAuthSignIn, addonCheckRequest, addonFetch, addonHomebrewDraft, addonHomebrewPicture, addonPutImages, addonReadOpened, addonOpenExternal, addonSetCampaignVisible, addonPutFile, addonSecretSet, addonQuerySearch, addonReadCampaign, addonReadEntry, addonSetSearch, addonSetCharacterPicture, addonSetLibraryVisible, addonStorageSet } from "$lib/api/addons";
 import { answer, isCall } from "./addonBridge";
 
-const host = () => ({ hidden: false, campaignVisible: vi.fn(), setHeight: vi.fn(), packsChanged: vi.fn(), packProgress: vi.fn(), charactersChanged: vi.fn(), theme: () => "dark", close: vi.fn(), notify: vi.fn(), navigate: vi.fn(async () => {}), libraryVisible: vi.fn(), sidebarButton: vi.fn(), unsaved: vi.fn(), settingsDone: vi.fn(), openLibrary: vi.fn(async () => {}), openCampaignScreen: vi.fn(async () => {}), openHomebrewBeside: vi.fn(), homebrewBeside: vi.fn((): { book: string; kind: string } | null => null), fillHomebrew: vi.fn(), worldPicture: vi.fn(async () => {}) });
+const host = () => ({ hidden: false, campaignVisible: vi.fn(), setHeight: vi.fn(), packsChanged: vi.fn(), packProgress: vi.fn(), charactersChanged: vi.fn(), theme: () => "dark", close: vi.fn(), notify: vi.fn(), navigate: vi.fn(async () => {}), libraryVisible: vi.fn(), sidebarButton: vi.fn(), unsaved: vi.fn(), settingsDone: vi.fn(), openLibrary: vi.fn(async () => {}), openCampaignScreen: vi.fn(async () => {}), openHomebrewBeside: vi.fn(), homebrewBeside: vi.fn((): { book: string; kind: string } | null => null), fillHomebrew: vi.fn(), worldPicture: vi.fn(async () => {}), openCampaign: () => "strahd", openEntry: vi.fn(async () => {}) });
 
 describe("addon bridge", () => {
   beforeEach(() => vi.clearAllMocks());
@@ -52,6 +55,33 @@ describe("addon bridge", () => {
     await answer("importer", "files.read", ["7", 0, 16], h);
     expect(addonReadOpened).toHaveBeenCalledWith("importer", "7", 0, 16);
     await expect(answer("importer", "files.read", ["7", -1, 16], h)).rejects.toThrow("offset");
+  });
+
+  it("searches with checked arguments and shows its search button", async () => {
+    const h = host();
+    await answer("ai", "search.query", ["swamp undead", 40], h);
+    expect(addonQuerySearch).toHaveBeenLastCalledWith("ai", "swamp undead", 40, null);
+    await answer("ai", "search.query", ["swamp undead", 40, ["monsters"]], h);
+    expect(addonQuerySearch).toHaveBeenLastCalledWith("ai", "swamp undead", 40, ["monsters"]);
+    await expect(answer("ai", "search.query", ["swamp", 40, "monsters"], h)).rejects.toThrow("list of strings");
+    await expect(answer("ai", "search.query", ["swamp", 301], h)).rejects.toThrow("300");
+    await expect(answer("ai", "search.query", [["swamp"]], h)).rejects.toThrow("string");
+    await expect(answer("ai", "search.setVisible", ["yes"], h)).rejects.toThrow("true or false");
+    expect(await answer("ai", "search.setVisible", [true], h)).toBeNull();
+  });
+
+  it("reads and opens entries, and reads only the campaign that's open", async () => {
+    const h = host();
+    await answer("ai", "packs.readEntry", ["monsters", "srd", "ghast"], h);
+    expect(addonReadEntry).toHaveBeenLastCalledWith("ai", "monsters", "srd", "ghast");
+    await expect(answer("ai", "packs.readEntry", ["monsters", "srd"], h)).rejects.toThrow("index");
+    await answer("ai", "campaign.read", ["strahd", "world"], h);
+    expect(addonReadCampaign).toHaveBeenLastCalledWith("ai", "strahd", "world");
+    await expect(answer("ai", "campaign.read", ["other", "world"], h)).rejects.toThrow("open");
+    expect(addonReadCampaign).toHaveBeenCalledTimes(1);
+    await answer("ai", "ui.openEntry", [{ kind: "monsters", pack: "srd", index: "ghast", chapterIndex: null, name: "Ghast" }], h);
+    expect(h.openEntry).toHaveBeenLastCalledWith({ kind: "monsters", pack: "srd", index: "ghast", chapterIndex: null });
+    for (const bad of [null, {}, { kind: "monsters", pack: "srd", index: 3 }]) await expect(answer("ai", "ui.openEntry", [bad], h)).rejects.toThrow("search.query");
   });
 
   it("shows a pack's progress only once Rust allows it, with short texts and a fraction from 0 to 1", async () => {

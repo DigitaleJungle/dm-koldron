@@ -249,7 +249,12 @@ pub fn description_text(entry: &Map<String, Value>) -> String {
 /// The text compared to spot the same entry twice: the description and, for a monster, its traits and actions (an
 /// SRD monster has its whole text there and no description at all).
 fn bundle_text(entry: &Map<String, Value>) -> String {
-    let mut text = description_text(entry);
+    description_text(entry) + &actions_text(entry)
+}
+
+/// A monster's traits and actions, each name and text on its own line; empty for an entry without them.
+pub fn actions_text(entry: &Map<String, Value>) -> String {
+    let mut text = String::new();
     for item in ACTION_LISTS.iter().filter_map(|l| entry.get(*l)).filter_map(Value::as_array).flatten() {
         for key in ["name", "desc"] {
             if let Some(s) = item.get(key).and_then(Value::as_str) {
@@ -259,6 +264,25 @@ fn bundle_text(entry: &Map<String, Value>) -> String {
         }
     }
     text
+}
+
+/// What an entry is, from its fields rather than its text: "Large monstrosity, unaligned, CR 2, burrow", "Very Rare,
+/// Weapons", "Level 1, Enchantment".
+pub fn facts_text(entry: &Map<String, Value>) -> String {
+    let named = |field: &str| entry.get(field).and_then(|v| v.get("name").unwrap_or(v).as_str()).unwrap_or_default().to_string();
+    let number = |label: &str, field: &str| entry.get(field).filter(|v| v.is_number()).map(|v| format!("{label} {v}")).unwrap_or_default();
+    let mut facts = vec![
+        format!("{} {}", named("size"), named("type")).trim().to_string(),
+        named("alignment"),
+        number("CR", "challenge_rating"),
+        named("rarity"),
+        named("equipment_category"),
+        number("Level", "level"),
+        named("school"),
+    ];
+    facts.extend(entry.get("speed").and_then(Value::as_object).into_iter().flat_map(|s| s.keys()).filter(|k| *k != "walk").cloned());
+    facts.retain(|f| !f.is_empty());
+    facts.join(", ")
 }
 
 fn description_html(entry: &Map<String, Value>) -> String {

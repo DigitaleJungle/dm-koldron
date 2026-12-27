@@ -20,6 +20,9 @@ export type SearchHit = {
   state: string | null;
 };
 
+/** Mirrors `QueryHit`: an addon's search result (`search.query`), with the start of its text. */
+export type QueryHit = SearchHit & { excerpt: string };
+
 /**
  * Best matches first; `limit` caps them (the dropdown), none returns all (the search screen). With a `campaign`, only
  * that campaign's characters (and the packs). Rejects with a StorageError.

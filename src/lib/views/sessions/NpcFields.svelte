@@ -10,7 +10,9 @@
   import { errorMessage } from "$lib/api/storage";
   import { setNpcPortrait, type Npc, type NpcStats } from "$lib/api/world";
   import RichText from "$lib/components/RichText.svelte";
+  import SearchField from "$lib/components/SearchField.svelte";
   import SideTabs from "$lib/components/SideTabs.svelte";
+  import { AddonSearch } from "$lib/stores/addonSearch.svelte";
   import { campaigns } from "$lib/stores/campaigns.svelte";
   import { notify } from "$lib/stores/notifications.svelte";
   import { strings } from "$lib/strings";
@@ -104,7 +106,11 @@
     if (active >= 0) list?.children[active]?.scrollIntoView({ block: "nearest" });
   });
   let active = $state(-1);
+  const ask = new AddonSearch(() => "creature", () => ({ kinds: ["monsters"] }));
+  /** What it finds opens as the suggestions, unless the DM has moved on to another field. */
+  const askCreature = () => void ask.ask(creature).then(() => ([listOpen, active] = [document.activeElement === lookupField, -1]));
   const matches = $derived.by(() => {
+    if (ask.on) return ask.hits(creature) ? ask.rows(creatures ?? [], creature) : [];
     const q = creature.trim().toLowerCase();
     return q && creatures ? creatures.filter((r) => r.name.toLowerCase().includes(q)).slice(0, MAX_SHOWN) : [];
   });
@@ -112,6 +118,7 @@
 
   function pick(row: CatalogRow) {
     creature = row.name;
+    ask.on = false; // a name again, not a question
     listOpen = false;
   }
 
@@ -279,23 +286,25 @@
             }}
           >
             <div class="lookup" onfocusout={(ev) => !ev.currentTarget.contains(ev.relatedTarget as Node | null) && (listOpen = false)}>
-              <i class="ti ti-search" aria-hidden="true"></i>
-              <input
-                class="text-field"
-                type="search"
-                role="combobox"
-                aria-label={t.copyFrom}
-                aria-autocomplete="list"
-                aria-controls="npc-creatures-{npc.id}"
-                aria-expanded={showList}
-                aria-activedescendant={listOpen && active >= 0 ? `npc-creature-${npc.id}-${active}` : undefined}
-                bind:this={lookupField}
-                bind:value={creature}
-                autocomplete="off"
-                spellcheck="false"
-                oninput={() => ([listOpen, active] = [true, -1])}
-                onkeydown={onSearchKey}
-              />
+              <SearchField search={ask} text={creature} onask={askCreature}>
+                <i class="ti ti-search" aria-hidden="true"></i>
+                <input
+                  class="text-field"
+                  type="search"
+                  role="combobox"
+                  aria-label={t.copyFrom}
+                  aria-autocomplete="list"
+                  aria-controls="npc-creatures-{npc.id}"
+                  aria-expanded={showList}
+                  aria-activedescendant={listOpen && active >= 0 ? `npc-creature-${npc.id}-${active}` : undefined}
+                  bind:this={lookupField}
+                  bind:value={creature}
+                  autocomplete="off"
+                  spellcheck="false"
+                  oninput={() => ([listOpen, active] = [true, -1])}
+                  onkeydown={onSearchKey}
+                />
+              </SearchField>
               <ul bind:this={list} id="npc-creatures-{npc.id}" class="popover suggestions" role="listbox" aria-label={t.copyFrom} popover="manual" onmousedown={(ev) => ev.preventDefault()}>
                 {#each matches as r, i (r.pack + r.index)}
                   <!-- Focus stays in the field (aria-activedescendant; the list keeps it on a press, its scrollbar too); a click picks it. -->

@@ -8,7 +8,8 @@
   import { registerPanel, unsavedPanels } from "$lib/stores/settingsPanels.svelte";
   import { strings } from "$lib/strings";
   import { registerBackground, registerFrame } from "$lib/stores/addonRequests";
-  import { answer, isCall } from "./addonBridge";
+  import { campaigns } from "$lib/stores/campaigns.svelte";
+  import { answer, isCall, type EntryPlace } from "./addonBridge";
 
   // One page of an addon, in a sandboxed frame: scripts run, but with an opaque origin, so it can't reach this window,
   // Tauri or storage. Forms are allowed only so their submit event fires (without allow-forms the browser drops a
@@ -27,6 +28,7 @@
     onopenlibrary,
     onopencampaignscreen,
     onworldpicture,
+    onopenentry,
     onheight,
     besideHomebrew = false,
     group,
@@ -53,6 +55,8 @@
     onopencampaignscreen?: (campaign: string, state: string | null) => Promise<void>;
     /** Only the world page: `world.setPicture` stores a picture for the NPC or location open. */
     onworldpicture?: (campaign: string, kind: string, id: string, slot: string, bytes: Uint8Array) => Promise<void>;
+    /** Only the side panel page: `ui.openEntry` opens a pack entry in the Library. */
+    onopenentry?: (entry: EntryPlace) => Promise<void>;
     /** Hears the height the page asks for (`ui.setHeight`). */
     onheight?: (px: number) => void;
     /** Only the addon's Library tab page: `homebrew.openDraft` opens the form beside it. */
@@ -160,6 +164,11 @@
       worldPicture: async (campaign: string, kind: string, id: string, slot: string, bytes: Uint8Array) => {
         if (!onworldpicture) throw new Error("world.setPicture works only from the world page.");
         await onworldpicture(campaign, kind, id, slot, bytes);
+      },
+      openCampaign: () => campaigns.scope,
+      openEntry: async (entry: EntryPlace) => {
+        if (!onopenentry) throw new Error("ui.openEntry works only from the addon's side panel.");
+        await onopenentry(entry);
       },
       openHomebrewBeside: (kind: string, draft: Record<string, unknown>) => {
         if (!besideHomebrew) throw new Error("A homebrew form opens beside the addon's Library tab only.");

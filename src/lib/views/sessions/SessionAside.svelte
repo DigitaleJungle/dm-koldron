@@ -8,7 +8,10 @@
   import type { Encounter } from "$lib/api/encounters";
   import type { Session } from "$lib/api/sessions";
   import type { World } from "$lib/api/world";
+  import SearchField from "$lib/components/SearchField.svelte";
+  import { AddonSearch } from "$lib/stores/addonSearch.svelte";
   import { strings } from "$lib/strings";
+  import { encounterItem } from "$lib/views/search/ask";
   import Checklist from "./Checklist.svelte";
   import NoteList from "./NoteList.svelte";
   import WorldTree from "./WorldTree.svelte";
@@ -66,7 +69,9 @@
   /** Opening grows the section, closing shrinks it; not with animations off. */
   const grow = () => ({ duration: reduceMotion() ? 0 : 200, easing: cubicInOut });
   let encounterQuery = $state("");
-  const shownEncounters = $derived(encounterCards.filter((c) => c.name.toLowerCase().includes(encounterQuery.trim().toLowerCase())));
+  const ask = new AddonSearch(() => "session-encounters", () => ({ items: () => (ready ?? []).map(encounterItem) }));
+  const asked = $derived(ask.ids(encounterQuery));
+  const shownEncounters = $derived(encounterCards.filter((c) => ask.on ? !asked || asked.has(c.item.id) : c.name.toLowerCase().includes(encounterQuery.trim().toLowerCase())));
 
 
   /** Beside the name: how many the session's scenes link (removed locations and NPCs don't count). */
@@ -163,7 +168,9 @@
           {:else}
             <!-- As the Locations and NPCs trees: a search, and rows under it that scroll. -->
             <label for="encounter-search" class="sr-only">{t.searchEncounters}</label>
-            <input id="encounter-search" class="text-field" type="search" autocomplete="off" placeholder={t.searchEncounters} bind:value={encounterQuery} />
+            <SearchField search={ask} text={encounterQuery}>
+              <input id="encounter-search" class="text-field" type="search" autocomplete="off" placeholder={t.searchEncounters} bind:value={encounterQuery} />
+            </SearchField>
             <div class="rows">
               {#if shownEncounters.length === 0}
                 <p class="meta" role="status">{strings.sessions.world.noMatches}</p>

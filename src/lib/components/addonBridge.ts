@@ -3,6 +3,7 @@
 import type { Character } from "$lib/api/characters";
 import { forgetPictures } from "$lib/stores/monsterPictures";
 import { respond, sendRequest } from "$lib/stores/addonRequests";
+import { setSearchVisible } from "$lib/stores/addonSearch.svelte";
 import {
   addonAddFolder,
   addonCampaigns,
@@ -18,6 +19,9 @@ import {
   addonDownloadFile,
   addonSecretGet,
   addonSetSearch,
+  addonQuerySearch,
+  addonReadEntry,
+  addonReadCampaign,
   addonSecretSet,
   addonSecretDelete,
   addonSetCampaignVisible,
@@ -58,6 +62,9 @@ export function isCall(data: unknown): data is AddonCall {
   return d?.koldron === 1 && typeof d.id === "number" && typeof d.call === "string" && (d.args === undefined || Array.isArray(d.args));
 }
 
+/** Where a pack entry is, as `search.query` gives it; a rule section has its chapter. */
+export type EntryPlace = { kind: string; pack: string; index: string; chapterIndex: string | null };
+
 /** What the frame around the addon does for it. */
 export type FrameHost = {
   /** A page out of sight (a background page): it can't open links, so it can't fill the browser unseen. */
@@ -83,6 +90,10 @@ export type FrameHost = {
   /** `ui.openCampaignScreen`: opens the addon's campaign screen in a campaign at a state. Only its Start, preview,
    * Home and world pages can, and only where that screen is shown. */
   openCampaignScreen: (campaign: string, state: string | null) => Promise<void>;
+  /** The campaign the DM is working in, the only one `campaign.read` reads; null outside any. */
+  openCampaign: () => string | null;
+  /** `ui.openEntry`: opens a result of `search.query` in the Library. Only its `panel` page's host can; others throw. */
+  openEntry: (entry: EntryPlace) => Promise<void>;
   /** `world.setPicture`: stores a picture for the NPC or location open in the editor. Only its `world` page's host can;
    *  others throw. */
   worldPicture: (campaign: string, kind: string, id: string, slot: string, bytes: Uint8Array) => Promise<void>;
@@ -230,6 +241,31 @@ export async function answer(addon: string, call: string, args: unknown[], host:
       if (!Array.isArray(args[0])) throw new Error("search.setEntries needs a list of entries.");
       await addonSetSearch(addon, args[0]);
       return null;
+    case "search.query": {
+      const [query, limit = 20, kinds = null] = args;
+      if (typeof query !== "string") throw new Error("search.query needs the words to find as a string.");
+      if (!Number.isInteger(limit) || (limit as number) < 1 || (limit as number) > 300) throw new Error("search.query gives 1 to 300 results.");
+      if (kinds !== null && !(Array.isArray(kinds) && kinds.every((k) => typeof k === "string"))) throw new Error("search.query needs its kinds as a list of strings.");
+      return addonQuerySearch(addon, query, limit as number, kinds);
+    }
+    case "packs.readEntry": {
+      const [kind, pack, index] = args;
+      if (![kind, pack, index].every((v) => typeof v === "string")) throw new Error("packs.readEntry needs a kind, a pack and an index.");
+      return addonReadEntry(addon, kind as string, pack as string, index as string);
+    }
+    case "campaign.read": {
+      const [campaign, what] = args;
+      if (typeof campaign !== "string" || typeof what !== "string") throw new Error("campaign.read needs a campaign id and what to read.");
+      if (campaign !== host.openCampaign()) throw new Error("campaign.read reads only the campaign that's open.");
+      return addonReadCampaign(addon, campaign, what);
+    }
+    case "ui.openEntry": {
+      const { kind, pack, index, chapterIndex = null } = (args[0] ?? {}) as Record<string, unknown>;
+      const text = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 200;
+      if (!text(kind) || !text(pack) || !text(index) || !(chapterIndex === null || text(chapterIndex))) throw new Error("ui.openEntry needs a result of search.query.");
+      await host.openEntry({ kind, pack, index, chapterIndex });
+      return null;
+    }
     case "secrets.get":
       return addonSecretGet(addon, String(args[0]));
     case "secrets.set":
@@ -342,6 +378,11 @@ export async function answer(addon: string, call: string, args: unknown[], host:
       if (state !== null && typeof state !== "string") throw new Error("ui.openLibrary needs a string or null.");
       if (state !== null && state.length > MAX_STATE) throw new Error(`ui.openLibrary takes at most ${MAX_STATE} characters.`);
       await host.openLibrary(state);
+      return null;
+    }
+    case "search.setVisible": {
+      if (typeof args[0] !== "boolean") throw new Error("search.setVisible needs true or false.");
+      setSearchVisible(addon, args[0]);
       return null;
     }
     case "ui.openCampaignScreen": {

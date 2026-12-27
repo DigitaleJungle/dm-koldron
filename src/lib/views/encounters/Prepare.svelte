@@ -13,6 +13,8 @@
   import { rollDice } from "$lib/api/dice";
   import { errorMessage } from "$lib/api/storage";
   import { closeWindow, onCloseRequested } from "$lib/api/window";
+  import SearchField from "$lib/components/SearchField.svelte";
+  import { AddonSearch } from "$lib/stores/addonSearch.svelte";
   import { campaigns } from "$lib/stores/campaigns.svelte";
   import { gotoReplacing, isReplacing } from "$lib/stores/history.svelte";
   import { showHeaderAction, showHeaderBack, showHeaderLead } from "$lib/stores/header.svelte";
@@ -220,6 +222,7 @@
 
   // ---- Monster browser --------------------------------------------------------------------------
   let search = $state("");
+  const ask = new AddonSearch(() => "monsters", () => ({ kinds: ["monsters"] }));
   let type = $state("");
   const CR_STEPS = [0, 1 / 8, 1 / 4, 1 / 2, ...Array.from({ length: 30 }, (_, i) => i + 1)];
   const CR_LAST = CR_STEPS.length - 1;
@@ -242,8 +245,8 @@
   const ariaSort = (column: Sort) => (sort === column ? (descending ? "descending" : "ascending") : undefined);
 
   const matching = $derived.by(() => {
-    const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-    const rows = (monsters ?? []).filter((m) => {
+    const words = ask.on ? [] : search.toLowerCase().split(/\s+/).filter(Boolean);
+    const rows = ask.rows(monsters ?? [], search).filter((m) => {
       const cr = crOf(m);
       // A monster without a CR only shows while the range covers everything.
       const inRange = !crFiltered || (cr !== null && cr >= CR_STEPS[crMin] && cr <= CR_STEPS[crMax]);
@@ -262,7 +265,7 @@
   const pages = $derived(Math.max(1, Math.ceil(matching.length / PAGE_SIZE)));
   const onPage = $derived(matching.slice((pageNumber - 1) * PAGE_SIZE, pageNumber * PAGE_SIZE));
   $effect(() => {
-    void [search, type, crMin, crMax, sort, descending];
+    void [search, ask.hits(search), type, crMin, crMax, sort, descending];
     pageNumber = 1;
   });
   let monstersScroll: HTMLElement | undefined = $state();
@@ -572,7 +575,9 @@
           <p class="muted">{t.browser.noMonsters}</p>
         {:else}
           <label for="monster-search" class="sr-only">{t.browser.search}</label>
-          <input id="monster-search" class="text-field" type="search" bind:value={search} placeholder={t.browser.search} autocomplete="off" />
+          <SearchField search={ask} text={search}>
+            <input id="monster-search" class="text-field" type="search" bind:value={search} placeholder={t.browser.search} autocomplete="off" />
+          </SearchField>
           <div class="filters">
             <div class="cr-range">
               <span class="cr-text">{t.browser.crRange(crText(CR_STEPS[crMin]), crText(CR_STEPS[crMax]))}</span>

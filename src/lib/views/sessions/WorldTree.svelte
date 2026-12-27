@@ -14,9 +14,12 @@
   import { fade } from "svelte/transition";
   import type { Location, Npc, NpcGroup, World } from "$lib/api/world";
   import "$lib/styles/prose.css";
+  import SearchField from "$lib/components/SearchField.svelte";
+  import { AddonSearch } from "$lib/stores/addonSearch.svelte";
   import { keepScroll } from "$lib/stores/history.svelte";
   import { reduceMotion } from "$lib/stores/theme.svelte";
   import { strings } from "$lib/strings";
+  import { locationItem, npcItem } from "$lib/views/search/ask";
   import WorldEntryCard from "./WorldEntryCard.svelte";
   import { ancestors, descendants, dropParent, newGroup, newLocation, newNpc, NPC_DRAG, placeBeside, removeGroup, treeOrder, treeRows } from "./sessions";
 
@@ -55,7 +58,9 @@
 
   let query = $state("");
   let open = $state(new Set<string>());
-  const rows = $derived(treeRows(list, open, query));
+  const ask = new AddonSearch(() => `${kind}-tree`, () => ({ items: () => (kind === "location" ? world.locations.map(locationItem) : world.npcs.map(npcItem)) }));
+  const searching = $derived(ask.on ? !!ask.ids(query) : !!query.trim());
+  const rows = $derived(treeRows(list, open, ask.on ? "" : query, ask.ids(query)));
 
   function toggle(id: string) {
     const next = new Set(open);
@@ -78,7 +83,7 @@
   function clickRow(id: string, group: boolean) {
     if (group) {
       lastFolder = id;
-      if (!query.trim()) toggle(id);
+      if (!searching) toggle(id);
     } else {
       lastFolder = null;
       onselect(selected === id ? null : id);
@@ -298,7 +303,9 @@
     {/if}
   </div>
   <label for="{kind}-search" class="sr-only">{kind === "location" ? w.searchLocations : w.searchNpcs}</label>
-  <input id="{kind}-search" class="text-field search" type="search" autocomplete="off" placeholder={kind === "location" ? w.searchLocations : w.searchNpcs} bind:value={query} />
+  <SearchField search={ask} text={query}>
+    <input id="{kind}-search" class="text-field search" type="search" autocomplete="off" placeholder={kind === "location" ? w.searchLocations : w.searchNpcs} bind:value={query} />
+  </SearchField>
 
   <!-- The tree scrolls inside the panel; its head and search stay. -->
   <!-- svelte-ignore a11y_no_static_element_interactions: dropping here moves a dragged row to the top; Inside (the editor's, or a group's while renaming) does the same from the keyboard -->
@@ -341,7 +348,7 @@
           >
             <!-- A group's folder takes the arrow's place (open while its contents show). -->
             {#if r.kids}
-              <button class="arrow" aria-label={r.open ? w.collapse(name) : w.expand(name)} disabled={!!query.trim()} onclick={() => (group ? clickRow(r.entry.id, true) : toggle(r.entry.id))}>
+              <button class="arrow" aria-label={r.open ? w.collapse(name) : w.expand(name)} disabled={searching} onclick={() => (group ? clickRow(r.entry.id, true) : toggle(r.entry.id))}>
                 {#if group}
                   <i class="ti {r.open ? 'ti-folder-open' : 'ti-folder'}" aria-hidden="true"></i>
                 {:else}

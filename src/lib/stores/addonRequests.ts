@@ -25,9 +25,9 @@ export function registerBackground(addon: string, post: (event: object) => void)
   };
 }
 
-/** Sends `message` to `to`'s background page as `{ koldron: 1, event: "request", from, id, message }`; resolves with
+/** Sends `message` (from another addon, or the app itself: null) to `to`'s background page as `{ koldron: 1, event: "request", from, id, message }`; resolves with
  *  its `addons.respond`. */
-export function sendRequest(from: string, to: string, message: unknown): Promise<unknown> {
+export function sendRequest(from: string | null, to: string, message: unknown): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const id = ++next;
     const timer = setTimeout(() => {

@@ -23,6 +23,8 @@ export const theme = $state({
   choice: cached<Theme>(THEME_KEY, ["system", "light", "dark"], "system"),
   animations: cached<Animations>(MOTION_KEY, ["system", "on", "off"], "system"),
   error: null as string | null,
+  /** The look shown now, as `<html data-theme>`: for pages in frames that stay open while it changes. */
+  shown: "light" as "light" | "dark",
 });
 
 /** True when animations should be skipped (the user's choice, or the OS's reduce-motion setting). */
@@ -33,7 +35,7 @@ export function reduceMotion(): boolean {
 function apply() {
   const root = document.documentElement;
   const dark = theme.choice === "dark" || (theme.choice === "system" && systemDark.matches);
-  root.dataset.theme = dark ? "dark" : "light";
+  root.dataset.theme = theme.shown = dark ? "dark" : "light";
   root.dataset.motion = reduceMotion() ? "reduce" : "full";
   try {
     localStorage.setItem(THEME_KEY, theme.choice);

@@ -21,6 +21,9 @@ export const campaignDialog = $state({ id: null as string | null });
  * outside any campaign. */
 export const libraryHome = () => (campaigns.scope ? `/campaign/${campaigns.scope}/library` : "/library");
 
+/** The packs the campaign worked in leaves out; none outside any. */
+export const campaignPacksOff = (): string[] => [...((campaigns.list?.campaigns.find((c) => c.id === campaigns.scope) ?? campaigns.current)?.packsOff ?? [])];
+
 export async function refreshCampaigns() {
   try {
     campaigns.list = await api.listCampaigns();

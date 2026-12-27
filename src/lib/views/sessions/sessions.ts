@@ -101,8 +101,8 @@ export function ancestors<T extends Entry>(entries: T[], id: string): T[] {
 export type TreeRow<T> = { entry: T; depth: number; kids: number; open: boolean };
 
 /** The rows a tree shows, in tree order: everything under an open entry. With a query, the entries whose name contains
- *  it (any case) and their parents, all open. An entry whose parent is gone counts as top-level. */
-export function treeRows<T extends Entry>(entries: T[], open: Set<string>, query = ""): TreeRow<T>[] {
+ *  it (any case) and their parents, all open; with `found`, those entries instead. An entry whose parent is gone counts as top-level. */
+export function treeRows<T extends Entry>(entries: T[], open: Set<string>, query = "", found: Set<string> | null = null): TreeRow<T>[] {
   const ids = new Set(entries.map((e) => e.id));
   const kids = new Map<string | null, T[]>();
   for (const e of entries) {
@@ -110,7 +110,7 @@ export function treeRows<T extends Entry>(entries: T[], open: Set<string>, query
     kids.set(p, [...(kids.get(p) ?? []), e]);
   }
   const q = query.trim().toLowerCase();
-  const shown = q ? new Set(entries.filter((e) => e.name.toLowerCase().includes(q)).flatMap((e) => [e.id, ...ancestors(entries, e.id).map((a) => a.id)])) : null;
+  const shown = q || found ? new Set(entries.filter((e) => (found ? found.has(e.id) : e.name.toLowerCase().includes(q))).flatMap((e) => [e.id, ...ancestors(entries, e.id).map((a) => a.id)])) : null;
   const out: TreeRow<T>[] = [];
   const walk = (parent: string | null, depth: number) => {
     for (const entry of kids.get(parent) ?? []) {

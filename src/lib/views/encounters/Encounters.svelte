@@ -9,10 +9,13 @@
   import { listCharacters, type Character } from "$lib/api/characters";
   import { encounterBudgets, listEncounters, type Budget, type EncounterList } from "$lib/api/encounters";
   import { errorMessage } from "$lib/api/storage";
+  import SearchField from "$lib/components/SearchField.svelte";
   import { enterMotion, moveMotion } from "$lib/motion";
+  import { AddonSearch } from "$lib/stores/addonSearch.svelte";
   import { campaigns } from "$lib/stores/campaigns.svelte";
   import { gotoReplacing, keepScroll } from "$lib/stores/history.svelte";
   import { strings } from "$lib/strings";
+  import { encounterItem } from "$lib/views/search/ask";
   import { BANDS } from "./difficulty";
   import { encounterCard } from "./card";
   import EncounterCard from "./EncounterCard.svelte";
@@ -53,8 +56,12 @@
 
   // Search, filter and sort refine the list in place (no Back step).
   let search = $state(page.url.searchParams.get("q") ?? "");
+  const ask = new AddonSearch(() => `encounters:${campaign}`, () => ({ items: () => (list?.encounters ?? []).map(encounterItem) }));
+  ask.restore(page.url.searchParams.get("q") ?? "");
   afterNavigate(({ type }) => {
-    if (type === "popstate") search = page.url.searchParams.get("q") ?? "";
+    if (type !== "popstate") return;
+    search = page.url.searchParams.get("q") ?? "";
+    ask.restore(search);
   });
   const band = $derived(BANDS.find((b) => b === page.url.searchParams.get("band")) ?? null);
   const sort = $derived(page.url.searchParams.get("sort") === "name" ? "name" : page.url.searchParams.get("sort") === "xp" ? "xp" : "edited");
@@ -67,9 +74,10 @@
   }
 
   const shown = $derived.by(() => {
-    const q = search.trim().toLowerCase();
+    const q = ask.on ? "" : search.trim().toLowerCase();
+    const asked = ask.ids(search);
     const found = cards.filter(
-      (c) => (!band || c.band === band) && (!q || [c.name, ...c.monsters.map((m) => m.name)].some((n) => n.toLowerCase().includes(q))),
+      (c) => (!band || c.band === band) && (!asked || asked.has(c.id)) && (!q || [c.name, ...c.monsters.map((m) => m.name)].some((n) => n.toLowerCase().includes(q))),
     );
     // The list comes most recently saved first.
     if (sort === "name") return found.toSorted((a, b) => a.name.localeCompare(b.name));
@@ -83,7 +91,9 @@
 <div class="encounters" use:keepScroll={{ id: "encounters", url: page.url.href, ready: !!list }}>
   <div class="tools">
     <label for="encounter-search" class="sr-only">{t.list.search}</label>
-    <input id="encounter-search" type="search" placeholder={t.list.search} autocomplete="off" bind:value={search} oninput={() => refine({ q: search || null })} />
+    <SearchField search={ask} text={search} --field-width="var(--search-width)">
+      <input id="encounter-search" type="search" placeholder={t.list.search} autocomplete="off" bind:value={search} oninput={() => refine({ q: search || null })} />
+    </SearchField>
     <div class="chips" role="group" aria-label={t.list.difficulty}>
       <!-- Pressing the pressed one again turns the filter off (all encounters), as on the Characters screen. -->
       {#each BANDS as b (b)}
@@ -148,7 +158,6 @@
   }
 
   .tools input {
-    flex: 0 1 var(--search-width);
     min-height: var(--control-height);
     padding: 0 var(--space-3);
     border: var(--border-width) solid var(--color-border-strong);

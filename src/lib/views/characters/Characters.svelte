@@ -19,12 +19,15 @@
   import HexCollage from "$lib/components/HexCollage.svelte";
   import Menu from "$lib/components/Menu.svelte";
   import { addons, loadAddons } from "$lib/stores/addons.svelte";
+  import SearchField from "$lib/components/SearchField.svelte";
   import PartyIcon from "$lib/components/PartyIcon.svelte";
+  import { AddonSearch } from "$lib/stores/addonSearch.svelte";
   import { campaigns, setPartyName } from "$lib/stores/campaigns.svelte";
   import { enterMotion, moveMotion } from "$lib/motion";
   import { gotoReplacing, keepScroll } from "$lib/stores/history.svelte";
   import { notify } from "$lib/stores/notifications.svelte";
   import { strings } from "$lib/strings";
+  import { characterItem } from "$lib/views/search/ask";
   import CharacterCard from "./CharacterCard.svelte";
   import CharacterForm from "./CharacterForm.svelte";
   import { averageLevel, blankCharacter, classNamesOf, selectCharacters, type CharacterSort, type PartyFilter } from "./characters";
@@ -82,8 +85,12 @@
   );
 
   let search = $state(page.url.searchParams.get("q") ?? "");
+  const ask = new AddonSearch(() => `characters:${campaign}`, () => ({ items: () => (list?.characters ?? []).map(characterItem) }));
+  ask.restore(page.url.searchParams.get("q") ?? "");
   afterNavigate(({ type }) => {
-    if (type === "popstate") search = page.url.searchParams.get("q") ?? "";
+    if (type !== "popstate") return;
+    search = page.url.searchParams.get("q") ?? "";
+    ask.restore(search);
   });
   const SORTS: CharacterSort[] = ["name", "level", "class"];
   const FILTERS: PartyFilter[] = ["all", "in", "out"];
@@ -95,7 +102,8 @@
     const names = classNamesOf(list?.characters ?? []);
     return classFilter && !names.some((n) => n.toLowerCase() === classFilter.toLowerCase()) ? [classFilter, ...names] : names;
   });
-  const shown = $derived(list ? selectCharacters(list.characters, search, sort, filter, classFilter) : []);
+  const asked = $derived(ask.ids(search));
+  const shown = $derived(list ? selectCharacters(asked ? list.characters.filter((c) => asked.has(c.id)) : list.characters, ask.on ? "" : search, sort, filter, classFilter) : []);
   const party = $derived((list?.characters ?? []).filter((c) => c.onHome).sort((a, b) => a.name.localeCompare(b.name)));
 
   // The party's name saves on Enter or leaving the field; Escape puts the saved one back. Empty goes back to the default.
@@ -234,7 +242,9 @@
 
   <div class="tools">
     <label for="character-search" class="sr-only">{t.search}</label>
-    <input id="character-search" class="text-field" type="search" placeholder={t.search} autocomplete="off" bind:value={search} oninput={() => refine({ q: search || null })} />
+    <SearchField search={ask} text={search} --field-width="var(--search-width)">
+      <input id="character-search" class="text-field" type="search" placeholder={t.search} autocomplete="off" bind:value={search} oninput={() => refine({ q: search || null })} />
+    </SearchField>
     <div class="chips" role="group" aria-label={t.filter}>
       <!-- Pressing the pressed one again turns the filter off (all characters). -->
       {#each ["in", "out"] as const as each (each)}
@@ -471,10 +481,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-3);
-  }
-
-  .tools input {
-    flex: 0 1 var(--search-width);
   }
 
   .chips {

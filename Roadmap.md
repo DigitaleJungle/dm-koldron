@@ -14,6 +14,7 @@ Plugins:
 - Advanced Encounters (Phases, Lair effects, Multiple notes)
 - bruce_k_logan difficulty rules
 - Price calculator Inn counter
+- Spelling and grammar checker for the notes editor (Harper: offline, English only; names from the campaign and content packs count as known words). First check what the web view's built-in spelling checker already does
 
 **Addons Settings**
 Declared addon settings (the app draws an addon's simple settings itself):

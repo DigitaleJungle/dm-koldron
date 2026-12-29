@@ -239,6 +239,7 @@
   --run-bar-height: 6px;
   --run-map-width: 1120px;
   --meter-width: 200px; /* the right column of the encounter builder: the meter and the buttons under it */
+  --meter-width-both: 272px; /* that column with a bar per ruleset, each with its own band names and XP */
   --meter-height: 240px; /* the scale at its smallest; it grows to fill the column */
   --dialog-width: 440px;
   --detail-dialog-width: 760px; /* an NPC's or location's details in Run session */

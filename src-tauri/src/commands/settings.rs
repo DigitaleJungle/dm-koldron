@@ -30,6 +30,18 @@ pub enum Animations {
     Off,
 }
 
+/// The rules that rate an encounter's difficulty.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DifficultyRules {
+    #[serde(rename = "2014")]
+    Rules2014,
+    #[default]
+    #[serde(rename = "2024")]
+    Rules2024,
+    Both,
+}
+
 // Missing fields fall back to their defaults, so older files keep loading when settings are added.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -43,6 +55,8 @@ pub struct AppSettings {
     /// The app-wide Library's tab ids ("rules", "catalog", addon ids) in the order set in Settings → UI; tabs not
     /// listed follow in their default order.
     pub library_tabs: Vec<String>,
+    /// Chosen in Settings → Rules.
+    pub difficulty_rules: DifficultyRules,
 }
 
 /// Merges the given fields into the saved settings and saves them; the rest stay as they are.
@@ -122,6 +136,10 @@ mod tests {
         let tabs = vec!["catalog".to_string(), "rules".to_string()];
         assert_eq!(after, AppSettings { theme: Theme::Dark, animations: Animations::Off, library_tabs: tabs, ..AppSettings::default() });
         assert_eq!(load(&path).unwrap(), after);
+        for (sent, rules) in [("2014", DifficultyRules::Rules2014), ("2024", DifficultyRules::Rules2024), ("both", DifficultyRules::Both)] {
+            let saved = update(&path, serde_json::json!({ "difficultyRules": sent })).unwrap();
+            assert_eq!((saved.difficulty_rules, saved.theme), (rules, Theme::Dark));
+        }
         assert!(fs::read_to_string(&path).unwrap().contains("\"dark\""));
     }
 

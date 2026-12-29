@@ -11,7 +11,7 @@
   import { catalogRows, type CatalogRow } from "$lib/api/catalog";
   import { listCharacters, type Character } from "$lib/api/characters";
   import { addons, goLive } from "$lib/stores/addons.svelte";
-  import { encounterBudgets, listEncounters, type Budget, type Encounter } from "$lib/api/encounters";
+  import { difficultyTables, listEncounters, NO_TABLES, type DifficultyTables, type Encounter } from "$lib/api/encounters";
   import { getSession, saveSession, type Session } from "$lib/api/sessions";
   import { errorMessage } from "$lib/api/storage";
   import { closeWindow, onCloseRequested } from "$lib/api/window";
@@ -24,7 +24,7 @@
   import { showHeaderAction, showHeaderBack, showHeaderLead } from "$lib/stores/header.svelte";
   import { canGoBack, gotoReplacing, keepScroll } from "$lib/stores/history.svelte";
   import { strings } from "$lib/strings";
-  import { BAND_ICONS, encounterCard } from "$lib/views/encounters/card";
+  import { BAND_ICONS, encounterCard, ratingText } from "$lib/views/encounters/card";
   import SideTabs from "$lib/components/SideTabs.svelte";
   import NotesPanel from "$lib/views/encounters/NotesPanel.svelte";
   import { encounterParty, rowsByKey } from "$lib/views/encounters/roster";
@@ -73,7 +73,7 @@
   let encounterError = $state<string | null>(null);
   let characters = $state<Character[] | null>(null);
   let monsters = $state.raw<CatalogRow[]>([]);
-  let budgets = $state<Budget[]>([]);
+  let tables = $state<DifficultyTables>(NO_TABLES);
   let lookupErrors = $state<string[]>([]);
   const lookupFailed = (text: (reason: string) => string) => (e: unknown) => lookupErrors.push(text(errorMessage(e)));
   listEncounters(campaign).then(
@@ -92,7 +92,7 @@
   // A running session is live (addons are told, e.g. to sync more often).
   $effect(goLive);
   catalogRows("monsters", ["xp", "image"]).then((rows) => (monsters = rows), lookupFailed(strings.encounters.list.lookupError));
-  encounterBudgets().then((b) => (budgets = b), lookupFailed(strings.encounters.meter.budgetError));
+  difficultyTables().then((found) => (tables = found), lookupFailed(strings.encounters.meter.budgetError));
 
   const byKey = $derived(rowsByKey(monsters));
   const characterById = $derived(new Map((characters ?? []).map((c) => [c.id, c])));
@@ -456,10 +456,21 @@
               {#each scene.encounterIds as eid (eid)}
                 {@const e = encounterById.get(eid)}
                 {#if e}
-                  {@const band = encounterCard(e, byKey, characters, budgets).band}
+                  {@const ratings = encounterCard(e, byKey, characters, tables).ratings}
                   <div class="encounter">
                     <a class="encounter-name" href="{encountersBase}/{e.id}">{e.name}</a>
-                    {#if band}<i class="ti {BAND_ICONS[band]} band" role="img" aria-label={strings.encounters.meter.bands[band]}></i>{/if}
+                    {#if ratings.some((r) => r.band)}
+                      <span class="ratings" class:both={ratings.length > 1}>
+                        {#each ratings as r (r.rules)}
+                          {#if r.band}
+                            <span class="rating">
+                              {#if r.label}<span aria-hidden="true">{r.label}</span>{/if}
+                              <i class="ti {BAND_ICONS[r.band]} band" role="img" aria-label={ratingText(r)}></i>
+                            </span>
+                          {/if}
+                        {/each}
+                      </span>
+                    {/if}
                     {#if e.status === "ready"}
                       <a class="icon-btn" href="{encountersBase}/{e.id}/run" aria-label={t.runEncounter(e.name)}><i class="ti ti-player-play" aria-hidden="true"></i></a>
                     {:else}
@@ -1211,9 +1222,11 @@
     cursor: pointer;
   }
 
-  /* One line each: the name (opens it in the builder), its difficulty and Run (Ready ones only). */
+  /* One line each: the name (opens it in the builder), its difficulty and Run (Ready ones only). With both
+     rulesets shown, the ratings take a second line. */
   .encounter {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
     padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
@@ -1235,6 +1248,25 @@
 
   .encounter-name:hover {
     text-decoration: underline;
+  }
+
+  .ratings {
+    display: flex;
+    gap: var(--space-4);
+  }
+
+  /* Two ratings go under the name, which needs the width. */
+  .ratings.both {
+    order: 1;
+    width: 100%;
+  }
+
+  .rating {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    color: var(--color-text-muted);
+    font: var(--text-body-sm);
   }
 
   .band {

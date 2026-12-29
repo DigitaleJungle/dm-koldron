@@ -6,7 +6,7 @@
   import { untrack } from "svelte";
   import { catalogRows, type CatalogRow } from "$lib/api/catalog";
   import type { Character } from "$lib/api/characters";
-  import { encounterBudgets, listEncounters, type Budget, type Encounter } from "$lib/api/encounters";
+  import { difficultyTables, listEncounters, NO_TABLES, type DifficultyTables, type Encounter } from "$lib/api/encounters";
   import { errorMessage } from "$lib/api/storage";
   import { campaigns } from "$lib/stores/campaigns.svelte";
   import { strings } from "$lib/strings";
@@ -42,13 +42,13 @@
 
   // For its difficulty and pictures; without them the card shows no rating, and says why.
   let monsters = $state.raw<CatalogRow[]>([]);
-  let budgets = $state<Budget[]>([]);
+  let tables = $state<DifficultyTables>(NO_TABLES);
   let lookupError = $state<string | null>(null);
   const lookupFailed = (e: unknown) => (lookupError = strings.encounters.list.lookupError(errorMessage(e)));
   catalogRows("monsters", ["xp", "image"]).then((rows) => (monsters = rows), lookupFailed);
-  encounterBudgets().then((b) => (budgets = b), lookupFailed);
+  difficultyTables().then((found) => (tables = found), lookupFailed);
   const byKey = $derived(rowsByKey(monsters));
-  const cards = $derived(shown.map((e) => encounterCard(e, byKey, characters, budgets)));
+  const cards = $derived(shown.map((e) => encounterCard(e, byKey, characters, tables)));
 </script>
 
 {#if error}

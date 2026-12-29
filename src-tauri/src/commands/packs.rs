@@ -190,10 +190,10 @@ mod tests {
     fn lists_the_srd_pack_switched_on_or_off() {
         let loaded = load_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../packs")).unwrap();
         let on = summaries(&loaded, &[]);
-        assert_eq!(on.len(), 1);
+        assert_eq!(on.len(), 2); // and the 2014 encounter difficulty
         assert_eq!((on[0].id.as_str(), on[0].enabled, on[0].errors.len()), ("srd", true, 0));
         assert!(on[0].entries > 2000);
         assert!(!summaries(&loaded, &["srd".into()])[0].enabled);
-        assert!(enabled(&loaded.0, &["srd".into()]).is_empty());
+        assert!(enabled(&loaded.0, &["srd".into()]).iter().all(|p| p.manifest.id != "srd"));
     }
 }

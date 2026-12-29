@@ -14,6 +14,7 @@
   import { notify } from "$lib/stores/notifications.svelte";
   import { checkForUpdate } from "$lib/stores/updates.svelte";
   import { strings } from "$lib/strings";
+  import { loadDifficultyRules } from "$lib/stores/difficultyRules.svelte";
   import { loadTheme } from "$lib/stores/theme.svelte";
   import { trackHistory } from "$lib/stores/history.svelte";
 
@@ -21,6 +22,7 @@
 
   trackHistory();
   onMount(loadTheme);
+  onMount(loadDifficultyRules);
 
   // Settings on About, opened from the "new version" notification.
   let aboutOpen = $state(false);

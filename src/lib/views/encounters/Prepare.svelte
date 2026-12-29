@@ -9,7 +9,7 @@
   import { reduceMotion } from "$lib/stores/theme.svelte";
   import { catalogEntry, catalogRows, type CatalogEntry, type CatalogRow } from "$lib/api/catalog";
   import { listCharacters, type Character } from "$lib/api/characters";
-  import { deleteEncounter, encounterBudgets, getEncounter, saveEncounter, setEncounterMap, type Budget, type Encounter, type Notes, type PartyMode, type RosterEntry } from "$lib/api/encounters";
+  import { deleteEncounter, difficultyTables, getEncounter, NO_TABLES, saveEncounter, setEncounterMap, type DifficultyTables, type Encounter, type Notes, type PartyMode, type RosterEntry } from "$lib/api/encounters";
   import { rollDice } from "$lib/api/dice";
   import { errorMessage } from "$lib/api/storage";
   import { closeWindow, onCloseRequested } from "$lib/api/window";
@@ -19,6 +19,7 @@
   import { gotoReplacing, isReplacing } from "$lib/stores/history.svelte";
   import { showHeaderAction, showHeaderBack, showHeaderLead } from "$lib/stores/header.svelte";
   import { notify } from "$lib/stores/notifications.svelte";
+  import { difficultyRules } from "$lib/stores/difficultyRules.svelte";
   import { strings } from "$lib/strings";
   import "$lib/styles/prose.css";
   import { crText, title } from "$lib/views/library/catalog";
@@ -26,7 +27,7 @@
   import DifficultyMeter from "./DifficultyMeter.svelte";
   import NotesPanel, { TOPICS, TOPIC_ICONS, type Topic } from "./NotesPanel.svelte";
   import CharacterCard from "$lib/views/characters/CharacterCard.svelte";
-  import { difficulty, monsterXp } from "./difficulty";
+  import { difficulty, monsterXp, rulesets } from "./difficulty";
   import { monsterPicture } from "$lib/stores/monsterPictures";
   import { MAX_NUMBER } from "./run";
   import { addToRoster, asVersion, characterLevel, encounterParty, entryKey, hpDice, MAX_QUANTITY, rowKeys, rowsByKey, splitRow, versionsByKey, withHp, withQuantity } from "./roster";
@@ -52,7 +53,7 @@
   let partyError = $state<string | null>(null);
   let monsters = $state.raw<CatalogRow[] | null>(null);
   let monsterError = $state<string | null>(null);
-  let budgets = $state<Budget[]>([]);
+  let tables = $state<DifficultyTables>(NO_TABLES);
   let budgetError = $state<string | null>(null);
 
   let name = $state("");
@@ -100,8 +101,8 @@
     (rows) => (monsters = rows),
     (e) => (monsterError = t.browser.loadError(errorMessage(e))),
   );
-  encounterBudgets().then(
-    (b) => (budgets = b),
+  difficultyTables().then(
+    (found) => (tables = found),
     (e) => (budgetError = t.meter.budgetError(errorMessage(e))),
   );
 
@@ -393,7 +394,11 @@
     }
   });
   const rosterXp = $derived(roster.map((r) => monsterXp(byKey.get(entryKey(r))?.fields.xp)));
-  const result = $derived(difficulty(levels, roster.map((r, i) => ({ quantity: r.quantity, xp: rosterXp[i], ally: r.ally })), budgets));
+  /** One rating per ruleset chosen in Settings → Rules. */
+  const results = $derived.by(() => {
+    const enemiesAndAllies = roster.map((r, i) => ({ quantity: r.quantity, xp: rosterXp[i], ally: r.ally }));
+    return rulesets(difficultyRules.choice).map((rules) => ({ rules, result: difficulty(levels, enemiesAndAllies, tables, rules) }));
+  });
 
   const cardMotion = () => ({ start: 0.85, duration: reduceMotion() ? 0 : 200 });
 
@@ -837,8 +842,8 @@
           {/if}
         </div>
 
-        <aside class="side">
-          <DifficultyMeter {result} partySize={party.length} monsterCount={roster.filter((r) => !r.ally).length} hasBudgets={budgets.length > 0} {budgetError} />
+        <aside class="side" class:both={results.length > 1}>
+          <DifficultyMeter {results} partySize={party.length} monsterCount={roster.filter((r) => !r.ally).length} {budgetError} />
           <div class="buttons">
             <button class="btn topic" aria-pressed={topic === "party"} aria-controls="encounter-party" onclick={() => toggleTopic("party")}>
               <i class="ti ti-users" aria-hidden="true"></i>
@@ -979,6 +984,10 @@
     width: var(--meter-width);
     min-height: 0;
     overflow-y: auto;
+  }
+
+  .side.both {
+    width: var(--meter-width-both);
   }
 
   /* Under the meter: the party's button, then the notes', one full-width button each (the open one is pressed), all
@@ -1715,7 +1724,8 @@
       height: var(--encounter-monsters-height);
     }
 
-    .side {
+    .side,
+    .side.both {
       position: static;
       width: auto;
     }

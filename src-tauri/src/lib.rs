@@ -130,7 +130,7 @@ pub fn run() {
             commands::encounters::get_encounter,
             commands::encounters::save_encounter,
             commands::encounters::set_encounter_map,
-            commands::encounters::encounter_budgets,
+            commands::encounters::difficulty_tables,
             commands::encounters::get_run,
             commands::encounters::save_run,
             commands::encounters::end_run,

@@ -625,19 +625,27 @@ export const strings = {
     meter: {
       title: "Difficulty",
       label: "Encounter XP against the party's budgets",
-      bands: { trivial: "Trivial", easy: "Easy", medium: "Medium", hard: "Hard", deadly: "Deadly" } as Record<string, string>,
+      // Each ruleset's own terms; 2024 has none above High, and neither has one below its lowest.
+      bands: {
+        "2014": { trivial: "Trivial", easy: "Easy", medium: "Medium", hard: "Hard", deadly: "Deadly" },
+        "2024": { trivial: "Trivial", easy: "Low", medium: "Moderate", hard: "High", deadly: "Above High" },
+      },
       // No rating: the band shows "–" and one of these takes the XP total's place (short, so the meter doesn't move).
       noRating: "–",
       noParty: "Select characters",
       noMonsters: "Add monster",
       noBudgets: "No budget table",
+      noMultipliers: "No multiplier table",
       budgetError: (reason: string) => `Couldn't load the encounter budgets. ${reason}`,
       budgetFailed: "Budgets didn't load",
       missingLevels: (n: number) => `${n} without a level`,
       unknownXp: (n: number) => `${n} with unknown XP`,
       xp: (xp: string) => `${xp} XP`,
+      multiplied: (by: string) => `(×${by})`,
       upTo: (band: string, xp: string) => `${band} up to ${xp} XP`,
       above: (band: string) => `${band} above that`,
+      below: (band: string, xp: string) => `${band} below ${xp} XP`,
+      from: (band: string, xp: string) => `${band} from ${xp} XP`,
     },
     leave: {
       title: "Unsaved changes",
@@ -1165,6 +1173,9 @@ export const strings = {
     },
     rules: {
       title: "Rules",
+      encounters: "Encounters",
+      difficulty: "Difficulty rules",
+      difficultyBoth: "Both",
       packs: "Packs",
       empty: "No packs installed.",
       loading: "Loading packs…",

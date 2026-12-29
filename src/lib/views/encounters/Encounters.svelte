@@ -7,7 +7,7 @@
   import { page } from "$app/state";
   import { catalogRows, type CatalogRow } from "$lib/api/catalog";
   import { listCharacters, type Character } from "$lib/api/characters";
-  import { encounterBudgets, listEncounters, type Budget, type EncounterList } from "$lib/api/encounters";
+  import { difficultyTables, listEncounters, NO_TABLES, type DifficultyTables, type EncounterList } from "$lib/api/encounters";
   import { errorMessage } from "$lib/api/storage";
   import SearchField from "$lib/components/SearchField.svelte";
   import { enterMotion, moveMotion } from "$lib/motion";
@@ -16,8 +16,9 @@
   import { gotoReplacing, keepScroll } from "$lib/stores/history.svelte";
   import { strings } from "$lib/strings";
   import { encounterItem } from "$lib/views/search/ask";
-  import { BANDS } from "./difficulty";
-  import { encounterCard } from "./card";
+  import { difficultyRules } from "$lib/stores/difficultyRules.svelte";
+  import { BANDS, rulesets } from "./difficulty";
+  import { bandName, encounterCard } from "./card";
   import EncounterCard from "./EncounterCard.svelte";
   import EncounterPlaceholder from "./EncounterPlaceholder.svelte";
   import { rowsByKey } from "./roster";
@@ -31,7 +32,7 @@
   // What the cards need besides the encounters; without it the cards show no rating (and letters for pictures).
   let monsters = $state.raw<CatalogRow[]>([]);
   let characters = $state<Character[] | null>(null); // null until loaded (or when they can't be)
-  let budgets = $state<Budget[]>([]);
+  let tables = $state<DifficultyTables>(NO_TABLES);
   let lookupErrors = $state<string[]>([]);
 
   $effect(() => {
@@ -45,14 +46,14 @@
     );
     catalogRows("monsters", ["xp", "image"]).then((rows) => current && (monsters = rows), failed(t.list.lookupError));
     listCharacters(id).then((l) => current && (characters = l.characters), failed(t.party.loadError));
-    encounterBudgets().then((b) => current && (budgets = b), failed(t.meter.budgetError));
+    difficultyTables().then((found) => current && (tables = found), failed(t.meter.budgetError));
     return () => {
       current = false;
     };
   });
 
   const byKey = $derived(rowsByKey(monsters));
-  const cards = $derived((list?.encounters ?? []).map((e) => encounterCard(e, byKey, characters, budgets)));
+  const cards = $derived((list?.encounters ?? []).map((e) => encounterCard(e, byKey, characters, tables)));
 
   // Search, filter and sort refine the list in place (no Back step).
   let search = $state(page.url.searchParams.get("q") ?? "");
@@ -77,7 +78,7 @@
     const q = ask.on ? "" : search.trim().toLowerCase();
     const asked = ask.ids(search);
     const found = cards.filter(
-      (c) => (!band || c.band === band) && (!asked || asked.has(c.id)) && (!q || [c.name, ...c.monsters.map((m) => m.name)].some((n) => n.toLowerCase().includes(q))),
+      (c) => (!band || c.ratings.some((r) => r.band === band)) && (!asked || asked.has(c.id)) && (!q || [c.name, ...c.monsters.map((m) => m.name)].some((n) => n.toLowerCase().includes(q))),
     );
     // The list comes most recently saved first.
     if (sort === "name") return found.toSorted((a, b) => a.name.localeCompare(b.name));
@@ -97,7 +98,7 @@
     <div class="chips" role="group" aria-label={t.list.difficulty}>
       <!-- Pressing the pressed one again turns the filter off (all encounters), as on the Characters screen. -->
       {#each BANDS as b (b)}
-        <button class="chip" aria-pressed={band === b} onclick={() => refine({ band: band === b ? null : b })}>{t.meter.bands[b]}</button>
+        <button class="chip" aria-pressed={band === b} onclick={() => refine({ band: band === b ? null : b })}>{bandName(b, rulesets(difficultyRules.choice))}</button>
       {/each}
     </div>
     <label class="sort">

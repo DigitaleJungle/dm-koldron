@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.5.0] - 2026-12-29
+
+### Added
+
+- Settings → Rules has a Difficulty rules choice: rate encounters by the 2014 rules, the 2024 rules or both. The 2014 rules use their own XP thresholds and multiply the monsters' XP by how many there are.
+- With both rulesets on, the encounter builder shows two thermometers side by side, and encounter cards and sessions show both ratings.
+- Content packs can bring their own 2014 XP thresholds and encounter multipliers.
+
+### Changed
+
+- Encounters rated by the 2024 rules use that ruleset's own terms: Low, Moderate and High (and Above High) in place of Easy, Medium, Hard and Deadly.
+
 ## [1.4.0] - 2026-12-29
 
 ### Added

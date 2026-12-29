@@ -5,7 +5,7 @@
   import HexCollage from "$lib/components/HexCollage.svelte";
   import { monsterPicture } from "$lib/stores/monsterPictures";
   import { strings } from "$lib/strings";
-  import { BAND_ICONS, type EncounterCardData } from "./card";
+  import { BAND_ICONS, ratingText, type EncounterCardData } from "./card";
   import { entryKey } from "./roster";
 
   let {
@@ -68,10 +68,12 @@
     </div>
     <p class="muted">{c.count > 0 ? t.monsterCount(c.count) : t.list.noMonsters}</p>
     <div class="stats">
-      <span class="band band-{c.band ?? 'none'}">
-        {#if c.band}<i class="ti {BAND_ICONS[c.band]}" aria-hidden="true"></i>{/if}
-        {c.band ? t.meter.bands[c.band] : t.meter.noRating}
-      </span>
+      {#each c.ratings as r (r.rules)}
+        <span class="band band-{r.band ?? 'none'}">
+          {#if r.band}<i class="ti {BAND_ICONS[r.band]}" aria-hidden="true"></i>{/if}
+          {ratingText(r)}
+        </span>
+      {/each}
       {#if !compact}<span>{t.meter.xp(fmt.format(c.xp))}</span>{/if}
       <span class="party muted">{c.partyLine}</span>
     </div>

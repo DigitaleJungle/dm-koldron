@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "id": "xp-difficulty-2014",
+  "name": "2014 encounter difficulty",
+  "version": "1.0.0",
+  "license": "MPL-2.0",
+  "attribution": "",
+  "ruleset": "2014",
+  "files": [
+    {
+      "type": "encounter-thresholds",
+      "path": "encounter-thresholds.json"
+    },
+    {
+      "type": "encounter-multipliers",
+      "path": "encounter-multipliers.json"
+    }
+  ]
+}

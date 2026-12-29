@@ -11,7 +11,7 @@
   import { pictureSrc } from "$lib/api/campaigns";
   import { catalogRows, type CatalogRow } from "$lib/api/catalog";
   import { listCharacters, type Character } from "$lib/api/characters";
-  import { encounterBudgets, listEncounters, type Budget, type Encounter } from "$lib/api/encounters";
+  import { difficultyTables, listEncounters, NO_TABLES, type DifficultyTables, type Encounter } from "$lib/api/encounters";
   import { deleteSession, getSession, listSessions, saveSession, type Session, type Status } from "$lib/api/sessions";
   import { errorMessage } from "$lib/api/storage";
   import { closeWindow, onCloseRequested } from "$lib/api/window";
@@ -19,7 +19,7 @@
   import { gotoReplacing, isReplacing, keepScroll } from "$lib/stores/history.svelte";
   import { showHeaderAction, showHeaderBack, showHeaderLead } from "$lib/stores/header.svelte";
   import { strings } from "$lib/strings";
-  import { encounterCard } from "$lib/views/encounters/card";
+  import { encounterCard, ratingText } from "$lib/views/encounters/card";
   import { encounterParty, rowsByKey } from "$lib/views/encounters/roster";
   import Checklist from "./Checklist.svelte";
   import SessionWorldEntry from "./SessionWorldEntry.svelte";
@@ -126,7 +126,7 @@
   let encounterError = $state<string | null>(null);
   let characters = $state<Character[] | null>(null);
   let monsters = $state.raw<CatalogRow[]>([]);
-  let budgets = $state<Budget[]>([]);
+  let tables = $state<DifficultyTables>(NO_TABLES);
   listEncounters(campaign).then(
     (l) => (all = l.encounters),
     (err) => (encounterError = t.encounters.loadError(errorMessage(err))),
@@ -135,7 +135,7 @@
   const lookupFailed = (text: (reason: string) => string) => (e: unknown) => lookupErrors.push(text(errorMessage(e)));
   listCharacters(campaign).then((l) => (characters = l.characters), lookupFailed(strings.encounters.party.loadError));
   catalogRows("monsters", ["xp", "image"]).then((rows) => (monsters = rows), lookupFailed(strings.encounters.list.lookupError));
-  encounterBudgets().then((b) => (budgets = b), lookupFailed(strings.encounters.meter.budgetError));
+  difficultyTables().then((found) => (tables = found), lookupFailed(strings.encounters.meter.budgetError));
 
   const byKey = $derived(rowsByKey(monsters));
   const characterById = $derived(new Map((characters ?? []).map((c) => [c.id, c])));
@@ -143,14 +143,12 @@
   const ready = $derived(all ? readyToRun(all) : null);
   const fmt = new Intl.NumberFormat();
   /** As the Encounters screen shows them. */
-  const cardById = $derived(new Map((all ?? []).map((x) => [x.id, encounterCard(x, byKey, characters, budgets)])));
+  const cardById = $derived(new Map((all ?? []).map((x) => [x.id, encounterCard(x, byKey, characters, tables)])));
 
   const encounterName = (eid: string) => cardById.get(eid)?.name ?? (all === null ? t.loading : t.encounters.missing);
   /** Just the difficulty, for the Encounters section. */
   function encounterBand(eid: string): string | null {
-    const card = cardById.get(eid);
-    if (!card) return null;
-    return card.band ? e.meter.bands[card.band] : e.meter.noRating;
+    return cardById.get(eid)?.ratings.map(ratingText).join(" · ") ?? null;
   }
 
   // ---- What the editor shows ---------------------------------------------------------------------

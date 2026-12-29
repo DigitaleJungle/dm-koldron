@@ -14,10 +14,11 @@ const MANIFEST: &str = "pack.json";
 /// Optional: the images the pack's entries name that can be downloaded (Settings → Rules → Enable images).
 const IMAGES: &str = "images.json";
 
-/// Entry types a pack may declare. All but `encounter-budgets` are lists of entries with an `index` and a `name`.
-pub const TYPES: [&str; 28] = [
+/// Entry types a pack may declare. All but the three `encounter-…` tables are
+/// lists of entries with an `index` and a `name`.
+pub const TYPES: [&str; 30] = [
     "ability-scores", "alignments", "backgrounds", "classes", "conditions", "damage-types", "encounter-budgets",
-    "equipment", "equipment-categories", "feats", "features", "languages", "levels", "magic-items", "magic-schools",
+    "encounter-multipliers", "encounter-thresholds", "equipment", "equipment-categories", "feats", "features", "languages", "levels", "magic-items", "magic-schools",
     "monsters", "poisons", "proficiencies", "rule-sections", "rules", "skills", "species", "spells", "subclasses",
     "subspecies", "traits", "weapon-mastery-properties", "weapon-properties",
 ];
@@ -370,7 +371,15 @@ fn check_entries(entries: &BTreeMap<String, Vec<Map<String, Value>>>) -> Vec<Str
     let mut errors = Vec::new();
     for (kind, list) in entries {
         if kind == "encounter-budgets" {
-            check_budgets(list, &mut errors);
+            check_levels(kind, &["low", "moderate", "high"], list, &mut errors);
+            continue;
+        }
+        if kind == "encounter-thresholds" {
+            check_levels(kind, &["easy", "medium", "hard", "deadly"], list, &mut errors);
+            continue;
+        }
+        if kind == "encounter-multipliers" {
+            check_multipliers(list, &mut errors);
             continue;
         }
         let mut seen = HashSet::new();
@@ -418,19 +427,38 @@ fn check_entries(entries: &BTreeMap<String, Vec<Map<String, Value>>>) -> Vec<Str
     errors
 }
 
-fn check_budgets(list: &[Map<String, Value>], errors: &mut Vec<String>) {
+/// A table of XP per character level: each level once, with a whole number in every one of `fields`.
+fn check_levels(kind: &str, fields: &[&str], list: &[Map<String, Value>], errors: &mut Vec<String>) {
     let mut levels = HashSet::new();
     for (i, row) in list.iter().enumerate() {
-        let at = |problem: &str| format!("encounter-budgets entry {}: {problem}", i + 1);
+        let at = |problem: &str| format!("{kind} entry {}: {problem}", i + 1);
         match row.get("level").and_then(Value::as_u64) {
             Some(level) if level >= 1 && levels.insert(level) => {}
             Some(level) if level >= 1 => errors.push(at(&format!("level {level} is listed twice."))),
             _ => errors.push(at("\"level\" must be a whole number from 1.")),
         }
-        for field in ["low", "moderate", "high"] {
-            if row.get(field).and_then(Value::as_u64).is_none() {
+        for field in fields {
+            if row.get(*field).and_then(Value::as_u64).is_none() {
                 errors.push(at(&format!("\"{field}\" must be a whole number.")));
             }
+        }
+    }
+}
+
+fn check_multipliers(list: &[Map<String, Value>], errors: &mut Vec<String>) {
+    let mut seen = HashSet::new();
+    for (i, row) in list.iter().enumerate() {
+        let at = |problem: &str| format!("encounter-multipliers entry {}: {problem}", i + 1);
+        let from = |field: &str| row.get(field).and_then(Value::as_u64).filter(|n| (1..=u32::MAX.into()).contains(n));
+        match (from("party"), from("monsters")) {
+            (Some(party), Some(monsters)) if !seen.insert((party, monsters)) => {
+                errors.push(at(&format!("party {party} with monsters {monsters} is listed twice.")))
+            }
+            (Some(_), Some(_)) => {}
+            _ => errors.push(at("\"party\" and \"monsters\" must be whole numbers from 1.")),
+        }
+        if !row.get("multiplier").and_then(Value::as_f64).is_some_and(|m| m > 0.0) {
+            errors.push(at("\"multiplier\" must be a number above 0."));
         }
     }
 }
@@ -469,7 +497,7 @@ mod tests {
     fn the_srd_pack_loads_and_folders_without_a_manifest_are_ignored() {
         let (packs, invalid) = real_packs();
         assert!(invalid.is_empty(), "{invalid:?}");
-        assert_eq!(packs.iter().map(|p| p.manifest.id.as_str()).collect::<Vec<_>>(), ["srd"]); // not tabler-icons
+        assert_eq!(packs.iter().map(|p| p.manifest.id.as_str()).collect::<Vec<_>>(), ["srd", "xp-difficulty-2014"]); // not tabler-icons
         let srd = &packs[0];
         assert_eq!(srd.entries["spells"].len(), 339);
         assert_eq!(srd.entries["rule-sections"].len(), 192);
@@ -477,6 +505,37 @@ mod tests {
         let images = srd.images.as_ref().expect("the SRD lists its images");
         assert_eq!(images.host, "https://www.dnd5eapi.co");
         assert!(images.images.len() > 300);
+    }
+
+    #[test]
+    fn encounter_thresholds_need_every_xp_and_each_level_once() {
+        let dir = temp_dir("thresholds");
+        let files = serde_json::json!([{ "type": "encounter-thresholds", "path": "t.json" }]);
+        let good = serde_json::json!({ "level": 1, "easy": 25, "medium": 50, "hard": 75, "deadly": 100 });
+        let missing = serde_json::json!({ "level": 1, "easy": 25, "medium": 50, "hard": 75 });
+        for (folder, rows, ok) in [("good", vec![good.clone()], true), ("twice", vec![good.clone(), good], false), ("no-deadly", vec![missing], false)] {
+            write_pack(&dir, folder, manifest(folder, files.clone()), &[("t.json", rows.into())]);
+            assert_eq!(load_pack(&dir.join(folder)).is_ok(), ok, "{folder}");
+        }
+    }
+
+    #[test]
+    fn encounter_multipliers_need_whole_counts_once_and_a_multiplier() {
+        let dir = temp_dir("multipliers");
+        let files = serde_json::json!([{ "type": "encounter-multipliers", "path": "m.json" }]);
+        let row = |party: Value, monsters: Value, multiplier: Value| serde_json::json!({ "party": party, "monsters": monsters, "multiplier": multiplier });
+        let good = row(1.into(), 2.into(), 1.5.into());
+        for (folder, rows, ok) in [
+            ("good", vec![good.clone(), row(1.into(), 3.into(), 2.into())], true),
+            ("twice", vec![good.clone(), good], false),
+            ("zero-party", vec![row(0.into(), 1.into(), 1.into())], false),
+            ("text", vec![row(1.into(), "2".into(), 1.into())], false),
+            ("no-multiplier", vec![row(1.into(), 1.into(), Value::Null)], false),
+            ("zero-multiplier", vec![row(1.into(), 1.into(), 0.into())], false),
+        ] {
+            write_pack(&dir, folder, manifest(folder, files.clone()), &[("m.json", rows.into())]);
+            assert_eq!(load_pack(&dir.join(folder)).is_ok(), ok, "{folder}");
+        }
     }
 
     #[test]

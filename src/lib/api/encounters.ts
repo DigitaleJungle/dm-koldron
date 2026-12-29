@@ -39,6 +39,16 @@ export type EncounterList = { encounters: Encounter[]; unreadable: string[] };
 /** XP per character of one level for the three 2024 difficulties, from the packs' `encounter-budgets`. */
 export type Budget = { level: number; low: number; moderate: number; high: number };
 
+/** XP per character of one level at which each 2014 difficulty starts, from the packs' `encounter-thresholds`. */
+export type Threshold = { level: number; easy: number; medium: number; hard: number; deadly: number };
+
+/** What the monsters' XP is multiplied by (2014 rules), for a party of at least `party` against at least `monsters`. */
+export type Multiplier = { party: number; monsters: number; multiplier: number };
+
+/** What rating the difficulty needs, from the packs; a table no pack has is empty. `multipliers`: by party, then monsters. */
+export type DifficultyTables = { budgets: Budget[]; thresholds: Threshold[]; multipliers: Multiplier[] };
+export const NO_TABLES: DifficultyTables = { budgets: [], thresholds: [], multipliers: [] };
+
 /** A condition on a combatant, from a pack's conditions. */
 export type Condition = { index: string; name: string };
 
@@ -117,7 +127,7 @@ export function endRun(campaign: string, encounter: string): Promise<void> {
   return invoke("end_run", { campaign, encounter });
 }
 
-/** The budget table of the first of the campaign's packs that has one; empty when none has. */
-export function encounterBudgets(): Promise<Budget[]> {
-  return invoke("encounter_budgets", { campaign: campaigns.scope });
+/** Each table from the first of the campaign's packs that has one, else from any loaded pack. */
+export function difficultyTables(): Promise<DifficultyTables> {
+  return invoke("difficulty_tables", { campaign: campaigns.scope });
 }

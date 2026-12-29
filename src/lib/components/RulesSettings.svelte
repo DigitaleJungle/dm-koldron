@@ -4,15 +4,17 @@
   import { listAddons, panelIn, type AddonSummary } from "$lib/api/addons";
   import { checkSrdUpdate, listPacks, removePack, updateSrd, type PackSummary } from "$lib/api/packs";
   import AddonPanel from "$lib/components/AddonPanel.svelte";
-  import { getSettings, setSettings } from "$lib/api/settings";
+  import { getSettings, setSettings, type DifficultyRules } from "$lib/api/settings";
   import { errorMessage } from "$lib/api/storage";
+  import Segmented from "$lib/components/Segmented.svelte";
   import Switch from "$lib/components/Switch.svelte";
   import { applyPending } from "./rulesPending";
+  import { difficultyRules } from "$lib/stores/difficultyRules.svelte";
   import { imageDownloads, startImageDownload } from "$lib/stores/imageDownloads.svelte";
   import { packProgress, type PackProgress } from "$lib/stores/packProgress.svelte";
   import { forgetPictures } from "$lib/stores/monsterPictures";
 
-  // Pack switches and Enable images wait for the Settings dialog's Save (`save`) or Cancel (`discard`); `dirty` says
+  // The difficulty rules, pack switches and Enable images wait for the Settings dialog's Save (`save`) or Cancel (`discard`); `dirty` says
   // there's something to save.
   let { dirty = $bindable(false) }: { dirty?: boolean } = $props();
 
@@ -23,8 +25,15 @@
   let pendingPacks = $state<Record<string, boolean>>({});
   /** Enable images answered since the last save: pack id → the answer. */
   let pendingImages = $state<Record<string, ImageChoice>>({});
+  /** The difficulty rules picked since the last save; null while unchanged. */
+  let pendingDifficulty = $state<DifficultyRules | null>(null);
+  const difficultyChoices: { value: DifficultyRules; label: string }[] = [
+    { value: "2014", label: "2014" },
+    { value: "2024", label: "2024" },
+    { value: "both", label: t.difficultyBoth },
+  ];
   $effect(() => {
-    dirty = Object.keys(pendingPacks).length + Object.keys(pendingImages).length > 0;
+    dirty = pendingDifficulty !== null || Object.keys(pendingPacks).length + Object.keys(pendingImages).length > 0;
   });
   const packOn = (pack: PackSummary) => pendingPacks[pack.id] ?? pack.enabled;
   const imagesOn = (id: string) => (id in pendingImages ? pendingImages[id] === "now" || pendingImages[id] === "browsing" : imagePacks.includes(id));
@@ -156,7 +165,11 @@
     try {
       // From the saved lists, so packs not loaded right now keep their setting.
       const imagesWanted = Object.fromEntries(Object.entries(pendingImages).map(([id, choice]) => [id, choice === "now" || choice === "browsing"]));
-      imagePacks = (await setSettings(applyPending(await getSettings(), pendingPacks, imagesWanted))).imagePacks;
+      const changes = applyPending(await getSettings(), pendingPacks, imagesWanted);
+      const saved = await setSettings(pendingDifficulty ? { ...changes, difficultyRules: pendingDifficulty } : changes);
+      imagePacks = saved.imagePacks;
+      difficultyRules.choice = saved.difficultyRules;
+      pendingDifficulty = null;
       for (const pack of packs ?? []) if (pack.id in pendingPacks) pack.enabled = pendingPacks[pack.id];
       pendingPacks = {};
       const answered = Object.entries(pendingImages);
@@ -179,6 +192,7 @@
 
   /** The dialog's Cancel: back to what's saved. */
   export function discard() {
+    pendingDifficulty = null;
     pendingPacks = {};
     pendingImages = {};
   }
@@ -202,6 +216,22 @@
     else pendingImages[pack.id] = choice;
   }
 </script>
+
+<section class="settings-section" aria-labelledby="rules-encounters-title">
+  <h3 id="rules-encounters-title" class="label">{t.encounters}</h3>
+  <div class="settings-card">
+    <div class="settings-row">
+      <span class="settings-name">{t.difficulty}</span>
+      <Segmented
+        label={t.difficulty}
+        options={difficultyChoices}
+        value={pendingDifficulty ?? difficultyRules.choice}
+        disabled={() => saving}
+        onchange={(v) => (pendingDifficulty = v === difficultyRules.choice ? null : v)}
+      />
+    </div>
+  </div>
+</section>
 
 {#if loadError}
   <p class="error" role="alert">{t.loadError(loadError)}</p>

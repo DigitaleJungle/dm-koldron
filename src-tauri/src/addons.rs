@@ -55,6 +55,9 @@ pub struct Manifest {
     pub search: Option<SearchMode>,
     /// A panel at the window's right side, over any screen, labelled `label` with the icon `icon`, showing `entry`.
     pub panel: Option<SidePanel>,
+    /// Small buttons in the header of a campaign's screens; its background page does what they're for.
+    #[serde(default)]
+    pub header: Vec<HeaderButton>,
     /// Its GitHub repository, `https://github.com/<owner>/<repo>`: Settings → Addons offers its latest release's .zip
     /// when that's a newer version (`commands/addon_updates.rs`).
     pub github: Option<String>,
@@ -69,6 +72,22 @@ pub struct SidePanel {
     pub icon: String,
     pub entry: String,
 }
+
+/// An addon's button right of the search bar on one of a campaign's screens. Pressed, the addon's background page gets a
+/// request `{ type: "header", button, campaign }`.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct HeaderButton {
+    pub id: String,
+    pub label: String,
+    /// A Tabler icon's name.
+    pub icon: String,
+    /// One of `HEADER_SCREENS`.
+    pub screen: String,
+}
+
+/// The campaign screens an addon can put a header button on.
+const HEADER_SCREENS: [&str; 4] = ["home", "characters", "encounters", "sessions"];
 
 /// An addon's button in the app's search fields, shown while the addon says so (`search.setVisible`).
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
@@ -462,6 +481,23 @@ fn check(m: &Manifest, folder: &Path, folder_name: &str) -> Vec<String> {
             check_icon("panel", &panel.icon, folder, &mut errors);
         }
     }
+    for (i, button) in m.header.iter().enumerate() {
+        check_label("header", &button.label, &mut errors);
+        if button.icon.ends_with(".svg") {
+            errors.push(format!("header: the icon \"{}\" must be an icon name.", button.icon));
+        } else {
+            check_icon("header", &button.icon, folder, &mut errors);
+        }
+        if !plain_id(&button.id) || m.header[..i].iter().any(|b| b.id == button.id) {
+            errors.push(format!("header: the id \"{}\" must be 1–64 letters, digits, '-' or '_', and used once.", button.id));
+        }
+        if !HEADER_SCREENS.contains(&button.screen.as_str()) {
+            errors.push(format!("header: \"{}\" isn't a screen a button can be on ({}).", button.screen, HEADER_SCREENS.join(", ")));
+        }
+    }
+    if !m.header.is_empty() && m.background.is_none() {
+        errors.push("header: the addon needs a background page to answer.".into());
+    }
     if let Some(search) = &m.search {
         check_label("search", &search.label, &mut errors);
         check_icon("search", &search.icon, folder, &mut errors);
@@ -646,7 +682,8 @@ mod tests {
             "campaign": { "label": "Lore", "icon": "map-2", "entry": "ui/settings.html", "sidebar": true },
             "world": { "label": "Lore", "icon": "world", "entry": "ui/settings.html" },
             "search": { "label": "Ask", "icon": "sparkles", "class": "search-accent" },
-            "panel": { "label": "Chat", "icon": "message-chatbot", "entry": "ui/settings.html" }
+            "panel": { "label": "Chat", "icon": "message-chatbot", "entry": "ui/settings.html" },
+            "header": [{ "id": "refresh", "label": "Refresh", "icon": "refresh", "screen": "characters" }]
         })
     }
 
@@ -669,6 +706,7 @@ mod tests {
         bad["world"] = serde_json::json!({ "label": "", "icon": "ui/mark.svg", "entry": "ui/world.html" });
         bad["search"] = serde_json::json!({ "label": "", "icon": "../mark.svg", "class": "a b" });
         bad["panel"] = serde_json::json!({ "label": "", "icon": "ui/mark.svg", "entry": "../chat.html" });
+        bad["header"] = serde_json::json!([{ "id": "a b", "label": "", "icon": "ui/mark.svg", "screen": "library" }]);
         write_addon(&dir, "broken", bad);
         let (addons, invalid) = load_dir(&dir).unwrap();
         assert_eq!(addons.len(), 1);
@@ -683,8 +721,8 @@ mod tests {
         assert_eq!((invalid[0].folder.as_str(), invalid[0].name.as_deref()), ("broken", Some("Importer")));
         // api, id, 6 permissions, section, entry, a panel label, a second library panel, label, characters page, an unknown owned
         // field, background page, start page, preview page, library label and page, home label and page, campaign page
-        // and icon, world label, page and icon, search label, icon and class, panel label, page and icon
-        assert_eq!(invalid[0].errors.len(), 33, "{:?}", invalid[0].errors);
+        // and icon, world label, page and icon, search label, icon and class, panel label, page and icon, header label, icon, id and screen
+        assert_eq!(invalid[0].errors.len(), 37, "{:?}", invalid[0].errors);
     }
 
     #[test]

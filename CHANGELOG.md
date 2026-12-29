@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.4.0] - 2026-12-29
+
+### Added
+
+- Roll initiative has a new layout: type the players' numbers, roll the monsters (with advantage or disadvantage), and see the order build up beside it.
+- Addons can add small buttons to the campaign header, on Home, Characters, Encounters or Sessions, and are told when an encounter moves a turn.
+
+### Changed
+
+- A group of monsters shares one turn and one row in the initiative order; click it to open its monsters. Split a group while rolling initiative to give each its own turn.
+- A label typed for a group goes to each of its monsters without one of its own.
+
+### Fixed
+
+- A running session shows a character's new stats as soon as an addon updates them.
+
 ## [1.3.0] - 2026-12-27
 
 ### Added

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Character } from "$lib/api/characters";
 import type { Combatant, Run } from "$lib/api/encounters";
-import { addCombatant, addLog, damage, followLinked, giveTempHp, heal, health, initiativeNotation, inOrder, MAX_LOG, rosterMonsters, setDeathSave, stepTurn, toggleCondition } from "./run";
+import { acting, addCombatant, addLog, damage, followLinked, giveTempHp, heal, health, initiativeNotation, inOrder, MAX_LOG, rosterMonsters, setDeathSave, stepTurn, together, toggleCondition, turns } from "./run";
 
 const fighter = (name: string, initiative: number | null, extra: Partial<Combatant> = {}): Combatant => ({
   id: name,
@@ -35,6 +35,11 @@ describe("order", () => {
     expect(order.map((c) => c.name)).toEqual(["B", "C", "Goblin 2", "Goblin 10", "A"]);
   });
 
+  it("keeps a group together when another has the same initiative and names", () => {
+    const order = inOrder(["x", "y"].flatMap((group) => [1, 2].map((n) => goblin(`Goblin ${n}`, 10, { group }))));
+    expect(order.map((c) => c.group)).toEqual(["x", "x", "y", "y"]);
+  });
+
   it("keeps the turn on the same combatant when one joins", () => {
     const r = addCombatant(run([fighter("A", 15), fighter("B", 5)], 1), fighter("C", 10));
     expect(r.combatants.map((c) => c.name)).toEqual(["A", "C", "B"]);
@@ -59,6 +64,35 @@ describe("turns", () => {
   it("skips defeated monsters but not downed characters", () => {
     const r = run([fighter("A", 15), goblin("G", 10, { hp: 0 }), fighter("B", 5, { hp: 0 })]);
     expect(stepTurn(r, 1).turn).toBe(2);
+  });
+
+  it("gives a group one turn, both ways, on its members still in the fight", () => {
+    const g = { group: "srd/goblin" };
+    const r = run([fighter("A", 15), goblin("Goblin 1", 10, { ...g, hp: 0 }), goblin("Goblin 2", 10, g), goblin("Goblin 3", 10, g), fighter("B", 5)]);
+    const group = stepTurn(r, 1);
+    expect(acting(group, group.turn).map((c) => c.name)).toEqual(["Goblin 2", "Goblin 3"]);
+    expect(addLog(group, "x").log[0].actor).toBe("Goblin 2–3");
+    const b = stepTurn(group, 1);
+    expect([b.turn, b.round]).toEqual([4, 1]);
+    expect(stepTurn(b, -1).turn).toBe(2);
+    expect(stepTurn(stepTurn(b, -1), -1).turn).toBe(0);
+  });
+
+  it("lists a group as one turn, defeated members included, with its HP added up", () => {
+    const g = { group: "g" };
+    const list = turns([fighter("A", 15), goblin("Goblin 1", 10, { ...g, hp: 0 }), goblin("Goblin 2", 10, { ...g, hp: 4 }), goblin("Goblin 3", 8, g), fighter("B", 5), fighter("C", 5)]);
+    expect(list.map((m) => m.map((c) => c.name))).toEqual([["A"], ["Goblin 1", "Goblin 2"], ["Goblin 3"], ["B"], ["C"]]);
+    expect(together(list[1])).toMatchObject({ hp: 4, maxHp: 20, tempHp: 0 });
+  });
+
+  it("goes to the next round when one group is all there is", () => {
+    const r = run([1, 2].map((n) => goblin(`Goblin ${n}`, 10, { group: "g" })));
+    expect(stepTurn(r, 1)).toMatchObject({ turn: 0, round: 2 });
+    expect(stepTurn(r, -1)).toBe(r);
+  });
+
+  it("gives those without a group their own turn on the same initiative", () => {
+    expect(stepTurn(run([goblin("Goblin 1", 10), goblin("Goblin 2", 10)]), 1).turn).toBe(1);
   });
 });
 
@@ -127,6 +161,7 @@ describe("log", () => {
 
 it("writes initiative notation for any bonus", () => {
   expect([initiativeNotation(2), initiativeNotation(0), initiativeNotation(-1)]).toEqual(["1d20+2", "1d20+0", "1d20-1"]);
+  expect([initiativeNotation(2, 1), initiativeNotation(-1, -1)]).toEqual(["2d20kh1+2", "2d20kl1-1"]);
 });
 
 describe("building from the encounter", () => {

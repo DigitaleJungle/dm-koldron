@@ -25,14 +25,22 @@ export function rosterMonsters(rows: RosterEntry[]): { pack: string; index: stri
   );
 }
 
-/** Highest initiative first; a tie goes to the higher bonus, then the name. Without initiative, last. */
+/** Whether two combatants share one turn: the same group and initiative (rolled separately, they have no group). */
+const sharesTurn = (a: Combatant, b: Combatant) => a === b || (a.group !== "" && a.group === b.group && a.initiative === b.initiative);
+
+/** Highest initiative first; a tie goes to the higher bonus, then the name. Without initiative, last. Those who share
+ * a turn stay together. */
 export function inOrder(combatants: Combatant[]): Combatant[] {
-  return [...combatants].sort(
+  const sorted = [...combatants].sort(
     (a, b) =>
       (b.initiative ?? -Infinity) - (a.initiative ?? -Infinity) ||
       b.initiativeBonus - a.initiativeBonus ||
       a.name.localeCompare(b.name, undefined, { numeric: true }),
   );
+  return sorted.flatMap((c) => {
+    const together = sorted.filter((x) => sharesTurn(x, c));
+    return together[0] === c ? together : [];
+  });
 }
 
 /** Down: no hit points left (a combatant without a known maximum is never down). */
@@ -44,18 +52,54 @@ export const isDying = (c: Combatant) => c.kind === "character" && isDown(c);
 /** A defeated monster's (or custom combatant's) turn is skipped; a downed character still gets a turn (death saves). */
 const skipped = (c: Combatant) => isDown(c) && !isDying(c);
 
-/** The next (`step` 1) or previous (−1) turn, skipping the defeated; the round changes when the order wraps. */
+/** An order's turns: each a combatant on its own, or a group sharing one. */
+export function turns(combatants: Combatant[]): Combatant[][] {
+  const all: Combatant[][] = [];
+  for (const c of combatants) {
+    const last = all.at(-1);
+    if (last && sharesTurn(last[0], c)) last.push(c);
+    else all.push([c]);
+  }
+  return all;
+}
+
+/** A group as one combatant: its first member with everyone's HP added up. */
+export function together(members: Combatant[]): Combatant {
+  const sum = (of: "hp" | "maxHp" | "tempHp") => members.reduce((n, m) => n + m[of], 0);
+  return { ...members[0], hp: sum("hp"), maxHp: sum("maxHp"), tempHp: sum("tempHp") };
+}
+
+/** Who acts on the turn of the combatant at `turn`: its group's members still in the fight, or all of them when none is. */
+export function acting({ combatants }: Run, turn: number): Combatant[] {
+  const c = combatants[turn];
+  if (!c) return [];
+  const members = turns(combatants).find((m) => m.includes(c))!;
+  const standing = members.filter((x) => !skipped(x));
+  return standing.length > 0 ? standing : members;
+}
+
+/** "Goblin", or for a group "Goblin 1–3". */
+export function groupName(members: Combatant[]): string {
+  const first = members[0]?.name ?? "";
+  const last = members.length > 1 ? members[members.length - 1].name.match(/ (\d+)$/)?.[1] : undefined;
+  return last ? `${first}–${last}` : first;
+}
+
+/** The next (`step` 1) or previous (−1) turn, skipping the defeated; a group has one turn, on its first member still in
+ * the fight. The round changes when the order wraps. */
 export function stepTurn(run: Run, step: 1 | -1): Run {
   const n = run.combatants.length;
   if (n === 0) return run;
   let { turn, round } = run;
+  const now = acting(run, turn);
   for (let k = 0; k < n; k++) {
     const next = (turn + step + n) % n;
     if (step === 1 && next <= turn) round++;
     if (step === -1 && next >= turn) round--;
     turn = next;
-    if (!skipped(run.combatants[turn])) break;
+    if (!skipped(run.combatants[turn]) && !now.includes(run.combatants[turn])) break;
   }
+  turn = run.combatants.indexOf(acting(run, turn)[0]);
   // Nothing before round 1's first turn.
   return round < 1 ? run : { ...run, turn, round };
 }
@@ -148,15 +192,19 @@ export function toggleCondition(c: Combatant, condition: { index: string; name: 
 export const MAX_LOG = 1000;
 /** The longest entry. */
 export const MAX_LOG_TEXT = 500;
+/** The longest actor (Rust's limit for a name): a group's name can be a little longer than its members'. */
+const MAX_ACTOR = 100;
 
 /** Adds a log entry, stamped with the round and whose turn it is. */
 export function addLog(run: Run, text: string): Run {
-  const entry = { round: Math.max(run.round, 1), actor: run.round > 0 ? (run.combatants[run.turn]?.name ?? "") : "", text: text.slice(0, MAX_LOG_TEXT) };
+  const entry = { round: Math.max(run.round, 1), actor: run.round > 0 ? groupName(acting(run, run.turn)).slice(0, MAX_ACTOR) : "", text: text.slice(0, MAX_LOG_TEXT) };
   return { ...run, log: [entry, ...run.log].slice(0, MAX_LOG) };
 }
 
 /** The largest HP, AC, initiative or amount typed in a run: far above any real one, and safe for Rust's numbers. */
 export const MAX_NUMBER = 99999;
 
-/** A d20 initiative roll in dice notation, e.g. `1d20+2`, `1d20-1`. */
-export const initiativeNotation = (bonus: number) => (bonus < 0 ? `1d20${bonus}` : `1d20+${bonus}`);
+/** A d20 initiative roll in dice notation, e.g. `1d20+2`, `1d20-1`; with advantage (`mode` 1) `2d20kh1+2`, with
+ * disadvantage (−1) `2d20kl1+2`. */
+export const initiativeNotation = (bonus: number, mode: 1 | -1 | 0 = 0) =>
+  `${mode === 0 ? "1d20" : mode > 0 ? "2d20kh1" : "2d20kl1"}${bonus < 0 ? bonus : `+${bonus}`}`;

@@ -52,7 +52,8 @@ File names: plain ASCII, no spaces.
   "campaign": { "label": "My screen", "icon": "map-2", "entry": "ui/screen.html", "sidebar": true, "visible": true },
   "world": { "label": "My links", "icon": "world", "entry": "ui/world.html" },
   "search": { "label": "Ask my addon", "icon": "sparkles", "class": "search-accent" },
-  "panel": { "label": "My chat", "icon": "message", "entry": "ui/chat.html" }
+  "panel": { "label": "My chat", "icon": "message", "entry": "ui/chat.html" },
+  "header": [{ "id": "refresh", "label": "Refresh", "icon": "refresh", "screen": "characters" }]
 }
 ```
 
@@ -73,6 +74,7 @@ File names: plain ASCII, no spaces.
 | `world` | Optional. A tab in the editor of a campaign's NPCs and locations (on the Sessions overview, in Manage locations and Manage NPCs), after the editor's own tabs, with the icon `icon` (a [Tabler icon](https://tabler.io/icons) name, e.g. `world`, or an `.svg` file in the addon folder, as for `campaign`) and `label` (at most 40 characters) as its name for screen readers. Its page `entry` fills the tab's panel and hears the NPC or location in its context; it can open the addon's campaign screen with `ui.openCampaignScreen`. Whatever the addon keeps about an entry it keeps itself (`storage.*`); the app stores nothing for it. |
 | `search` | Optional; needs a `background` page. A button at the right end of the app's search fields, shown while the addon says so (`search.setVisible`), one addon's at a time. `label` (at most 40 characters) is its name. `icon`: a [Tabler icon](https://tabler.io/icons) name or an `.svg` file in the addon folder (at most 16 KB), shown in its own colours while the button is on and in grey while it's off. `class` (optional; letters, digits, `-` and `_`): a CSS class put on the search field while the button is on. Its styles are the app's, as an addon's own CSS never reaches the app's window; the app has `search-accent` (the accent colour, green). While it's on, Enter sends the text to the addon's background page and the field's list shows what it answers (see Answering a search). |
 | `panel` | Optional. A panel at the window's right side, over any screen, opened and closed with a button right of the global search. `label` (at most 40 characters) is its name and title, `icon` a [Tabler icon](https://tabler.io/icons) name. It lies over the screen. Its page `entry` fills it and scrolls itself. The page loads when the panel first opens and then stays loaded, also while closed, until the app closes. It can open a Library entry with `ui.openEntry`. |
+| `header` | Optional; needs a `background` page. A list of small icon buttons in the campaign header, right of the search bar, each on one screen: `screen` is `home`, `characters`, `encounters` or `sessions` (the screen itself, not an encounter or session opened from it). `label` (at most 40 characters) is its name, `icon` a [Tabler icon](https://tabler.io/icons) name, `id` (letters, digits, `-` and `_`) tells the addon's buttons apart. See Answering a header button. Apps older than this field refuse a manifest with it. |
 | `github` | Optional. The addon's GitHub repository, `https://github.com/<owner>/<repo>`, for updates (see Updates); `version` is then three numbers (`1.2.0`). Apps older than 1.1.0 refuse a manifest with this field. |
 
 ### Answering a search
@@ -85,6 +87,10 @@ With the addon's `search` button on, Enter in a search field sends its backgroun
 A list keeps its own order and filters; the answer only narrows it. The app keeps each field's last answer until it closes, so Back shows it again without asking.
 
 The global search has the button only for an addon with a `panel`: Enter there opens the panel and gives its page the text (`ask` in its context) instead of sending a request. The normal results stay as they are.
+
+### Answering a header button
+
+Pressing a `header` button sends the background page a request from the app: `{ koldron: 1, event: "request", from: null, id, message }` with `message` `{ type: "header", button, campaign }`, the button's id and the open campaign's. Always answer with `addons.respond`: the button shows it's busy, and can't be pressed again, until then. An error is shown in a notification after the addon's name; the answer itself isn't used (say what went well with `ui.notify`).
 
 ### Permissions
 
@@ -139,7 +145,7 @@ The app serves its own look at `/_koldron/koldron.css` (`<link rel="stylesheet" 
 
 The app tells a page where it is with a message (not a call, so there's no answer): `{ koldron: 1, event: "context", context }`. It's sent once the page has loaded and again whenever the context changes.
 
-- Background page: `{ campaign, live, screen }`. `campaign` is the open campaign's id, or null. `live` is true while a running encounter or a running session is shown. `screen` is the path of the screen shown, so a new context arrives every time a screen loads.
+- Background page: `{ campaign, live, turns, screen }`. `campaign` is the open campaign's id, or null. `live` is true while a running encounter or a running session is shown. `turns` goes up by one each time a running encounter moves to the next or previous turn (it counts from the app's start; only a change means something). `screen` is the path of the screen shown, so a new context arrives every time a screen loads.
 - `characters` page: `{ campaign, character }`. `character` is the id of the character whose link is being edited, or null when adding one.
 - `home` page: `{ campaign, width }`, the campaign whose Home it's on and the widget's width in columns (1 to 3), sent again when it's resized.
 - `preview` page: `{ id, state }`, the entry shown: its `id` and `state` as the addon gave them to `search.setEntries`. Sent again when another of the addon's results is picked; the page stays loaded.

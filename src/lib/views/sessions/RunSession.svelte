@@ -10,7 +10,7 @@
   import { pictureSrc } from "$lib/api/campaigns";
   import { catalogRows, type CatalogRow } from "$lib/api/catalog";
   import { listCharacters, type Character } from "$lib/api/characters";
-  import { goLive } from "$lib/stores/addons.svelte";
+  import { addons, goLive } from "$lib/stores/addons.svelte";
   import { encounterBudgets, listEncounters, type Budget, type Encounter } from "$lib/api/encounters";
   import { getSession, saveSession, type Session } from "$lib/api/sessions";
   import { errorMessage } from "$lib/api/storage";
@@ -81,6 +81,14 @@
     (e) => (encounterError = strings.sessions.encounters.loadError(errorMessage(e))),
   );
   listCharacters(campaign).then((l) => (characters = l.characters), lookupFailed(strings.encounters.party.loadError));
+  // An addon saved a character (e.g. it syncs when the session opens): read them again.
+  $effect(() => {
+    if (addons.charactersChanged === 0) return;
+    listCharacters(campaign).then(
+      (l) => (characters = l.characters),
+      () => {}, // the last ones read stay; the next sync tries again
+    );
+  });
   // A running session is live (addons are told, e.g. to sync more often).
   $effect(goLive);
   catalogRows("monsters", ["xp", "image"]).then((rows) => (monsters = rows), lookupFailed(strings.encounters.list.lookupError));

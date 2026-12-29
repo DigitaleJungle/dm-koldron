@@ -48,7 +48,7 @@ export type LogEntry = { round: number; actor: string; text: string };
 export type CombatantKind = "monster" | "character" | "custom";
 
 /** Mirrors `Combatant` in src-tauri/src/commands/encounters.rs. A monster has `pack` and `index`, a character
- *  `character` (its id); `group`: monsters sharing one initiative roll. HP are whole numbers ≥ 0; `maxHp` 0: unknown. */
+ *  `character` (its id); `group`: monsters sharing one initiative roll and turn ("": its own turn). HP are whole numbers ≥ 0; `maxHp` 0: unknown. */
 export type Combatant = {
   id: string;
   kind: CombatantKind;

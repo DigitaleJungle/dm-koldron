@@ -9,6 +9,7 @@
   import { afterNavigate, goto } from "$app/navigation";
   import { page } from "$app/state";
   import type { Campaign } from "$lib/api/campaigns";
+  import AddonHeaderButtons from "$lib/components/AddonHeaderButtons.svelte";
   import BackButton from "$lib/components/BackButton.svelte";
   import Menu from "$lib/components/Menu.svelte";
   import OrderList from "$lib/components/OrderList.svelte";
@@ -202,7 +203,10 @@
         {@render header.lead?.()}
       </div>
       <div class="search"><SearchBar large /></div>
-      <div class="action">{@render header.action?.()}</div>
+      <div class="action">
+        <AddonHeaderButtons campaign={campaign.id} />
+        {@render header.action?.()}
+      </div>
     </header>
     <div class="screen">{@render children()}</div>
   </div>
@@ -449,6 +453,9 @@
   }
 
   .action {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
     justify-self: end;
   }
 

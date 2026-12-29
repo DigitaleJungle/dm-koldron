@@ -1,6 +1,6 @@
 <script lang="ts">
   import TagPreview from "$lib/components/TagPreview.svelte";
-  // Encounters → Run (docs/Run encounter-html): roll initiative (round 0), then the turn bar, the initiative order,
+  // Encounters → Run (docs/Run encounter-html): roll initiative (round 0, RollInitiative.svelte), then the turn bar, the initiative order,
   // the selected combatant (tracker and stat block), and the DM notes with the encounter log.
   // Every change is saved to the encounter's run file, so a crash loses nothing and reopening resumes the run.
   import { tick } from "svelte";
@@ -19,9 +19,10 @@
   import "$lib/styles/prose.css";
   import { classLine } from "$lib/views/characters/characters";
   import { crText } from "$lib/views/library/catalog";
-  import { modifier, signed } from "$lib/views/library/entries/format";
+  import { modifier } from "$lib/views/library/entries/format";
   import AddCombatant, { type Pick } from "./AddCombatant.svelte";
   import NotesPanel from "./NotesPanel.svelte";
+  import RollInitiative from "./RollInitiative.svelte";
   import { monsterPicture } from "$lib/stores/monsterPictures";
   import MonsterBlock from "$lib/views/library/entries/MonsterBlock.svelte";
   import { encounterParty, entryKey, hpDice, rowsByKey } from "./roster";
@@ -207,96 +208,21 @@
   }
 
   // ---- Rolling initiative (round 0) --------------------------------------------------------------
-  type Group = { key: string; members: Combatant[] };
-  const groups = $derived.by(() => {
-    const out: Group[] = [];
-    for (const c of run?.combatants ?? []) {
-      if (c.kind !== "monster") continue;
-      const found = out.find((g) => g.key === c.group);
-      if (found) found.members.push(c);
-      else out.push({ key: c.group, members: [c] });
-    }
-    return out;
-  });
-  const pcs = $derived((run?.combatants ?? []).filter((c) => c.kind !== "monster"));
-  /** Groups rolled separately: their members' initiatives differ, or the DM asked. */
-  let separate = $state(new Set<string>());
-  const isSeparate = (g: Group) => separate.has(g.key) || new Set(g.members.map((m) => m.initiative)).size > 1;
-  const missing = $derived((run?.combatants ?? []).filter((c) => c.initiative === null).length);
+  /** Rolling initiative: changes the combatants. Does nothing once the fight has started (a roll coming in late). */
+  const changeSetup = (fn: (c: Combatant) => Combatant) => run?.round === 0 && commit({ ...run, combatants: run.combatants.map(fn) });
 
-  /** Rolling initiative: a monster's HP typed over, as its current and max HP. Empty or out of range changes nothing,
-   * and the field shows the HP kept. */
-  function setSetupHp(c: Combatant, input: HTMLInputElement) {
-    const v = input.valueAsNumber;
-    if (run && Number.isInteger(v) && v >= 1 && v <= R.MAX_NUMBER) {
-      commit({ ...run, combatants: run.combatants.map((x) => (x.id === c.id ? { ...x, hp: v, maxHp: v } : x)) });
-    } else input.value = c.maxHp ? String(c.maxHp) : "";
-  }
-
-  /** Rolling initiative: a monster's label (its mini on the table), trimmed; empty clears it. */
-  function setLabel(c: Combatant, text: string) {
-    if (run) commit({ ...run, combatants: run.combatants.map((x) => (x.id === c.id ? { ...x, label: text.trim() } : x)) });
-  }
-
-  /** Rolling initiative: rolls each monster of the group its own HP (its hit dice), as its current and max HP. */
-  let rollingHp = $state(false);
-  async function rollGroupHp(g: Group, dice: string) {
-    rollingHp = true;
-    try {
-      const rolls = await Promise.all(g.members.map(() => rollDice(dice)));
-      const hp = new Map(g.members.map((m, i) => [m.id, Math.min(R.MAX_NUMBER, Math.max(1, rolls[i].total))]));
-      if (run) commit({ ...run, combatants: run.combatants.map((c) => (hp.has(c.id) ? { ...c, hp: hp.get(c.id)!, maxHp: hp.get(c.id)! } : c)) });
-    } catch (e) {
-      saveError = t.rollError(errorMessage(e));
-    } finally {
-      rollingHp = false;
-    }
-  }
-
-  const setInitiative = (ids: string[], value: number | null) =>
-    run && commit({ ...run, combatants: run.combatants.map((c) => (ids.includes(c.id) ? { ...c, initiative: value } : c)) });
-
-  const typed = (event: Event) => {
-    const n = (event.currentTarget as HTMLInputElement).valueAsNumber;
-    return Number.isInteger(n) && Math.abs(n) <= R.MAX_NUMBER ? n : null;
-  };
-
-  /** "Goblin", or for a group "Goblin 1–3 ×3" (the numbers tell split groups of the same monster apart). */
-  function groupName(g: Group): string {
-    const first = g.members[0].name;
-    if (g.members.length === 1) return first;
-    const last = g.members[g.members.length - 1].name.match(/ (\d+)$/)?.[1];
-    return `${last ? `${first}–${last}` : first} ×${fmt.format(g.members.length)}`;
-  }
-
-  async function rerollGroup(g: Group) {
-    if (isSeparate(g)) for (const m of g.members) setInitiative([m.id], await roll(m.initiativeBonus));
-    else setInitiative(g.members.map((m) => m.id), await roll(g.members[0].initiativeBonus));
-  }
-
-  async function toggleSeparate(g: Group) {
-    const next = new Set(separate);
-    if (isSeparate(g)) next.delete(g.key);
-    else next.add(g.key);
-    separate = next;
-    if (!next.has(g.key)) setInitiative(g.members.map((m) => m.id), await roll(g.members[0].initiativeBonus));
-    else for (const m of g.members) setInitiative([m.id], await roll(m.initiativeBonus));
-  }
-
-  async function rerollAll() {
-    for (const g of groups) await rerollGroup(g);
-  }
-
-  function begin() {
-    if (!run || missing > 0 || run.combatants.length === 0) return;
-    const combatants = R.inOrder(run.combatants);
+  function begin(combatants: Combatant[]) {
+    if (!run) return;
     commit({ ...run, round: 1, turn: 0, combatants });
     selectedId = combatants[0]?.id ?? null;
   }
 
   // ---- Running -----------------------------------------------------------------------------------
   let selectedId = $state<string | null>(null);
+  let open = $state<Record<string, boolean>>({}); // groups showing their members, by first member
   const current = $derived(run && run.round > 0 ? (run.combatants[run.turn] ?? null) : null);
+  /** Whoever acts now: one combatant, or a group sharing its turn. */
+  const acting = $derived(run && run.round > 0 ? R.acting(run, run.turn) : []);
   const selected = $derived(run?.combatants.find((c) => c.id === selectedId) ?? current);
 
   function step(direction: 1 | -1) {
@@ -304,6 +230,7 @@
     const moved = R.stepTurn(run, direction);
     if (moved === run) return;
     commit(moved);
+    addons.turns++; // addons are told
     selectedId = moved.combatants[moved.turn]?.id ?? null;
     // The order scrolls inside its column: keep whoever acts in view.
     tick().then(() => orderList?.querySelector(".row.active")?.scrollIntoView({ block: "nearest", behavior: reduceMotion() ? "auto" : "smooth" }));
@@ -360,13 +287,6 @@
       return [type, typeof cr === "number" ? `CR ${crText(cr)}` : ""].filter(Boolean).join(" · ");
     }
     return "";
-  }
-
-  /** Under a character on the Roll initiative step: its class line and PC, then its initiative modifier (to roll with). */
-  /** Rolling initiative: a character's Initiative modifier, shown beside its field; null without one. */
-  function pcBonus(c: Combatant): number | null {
-    const bonus = c.kind === "character" ? characterById.get(c.character)?.initiative : null;
-    return typeof bonus === "number" ? bonus : null;
   }
 
   /** The selected combatant's line: "Fighter 5 · Player character · AC 18 · Init 19", "Undead · CR 5 · Init 16". */
@@ -493,7 +413,6 @@
       // Rolling initiative isn't saved, so the fight's file goes now.
       await endRun(campaign, id);
       selectedId = null;
-      separate = new Set();
       commit(await newRun(encounter, characters));
       changedSince = false;
       resumeDialog?.close();
@@ -541,6 +460,71 @@
 <svelte:window onkeydown={onKey} />
 <svelte:head><title>{encounter?.name ?? strings.encounters.title}</title></svelte:head>
 
+{#snippet hpLine(c: Combatant)}
+  <span class="hp-line">
+    <span class="dice strong hp-text">{hpText(c)}</span>
+    <span class="hp-bar"><span class="hp-fill {hpLevel(c)}" style:width="{hpShare(c) * 100}%"></span></span>
+    {#if c.tempHp > 0}<span class="dice smaller accent">+{fmt.format(c.tempHp)}</span>{/if}
+  </span>
+{/snippet}
+
+<!-- One combatant in the order; `member`: inside its open group, which already shows the initiative, picture and AC. -->
+{#snippet row(c: Combatant, member = false)}
+  {@const active = !member && acting.includes(c)}
+  {@const state = R.health(c)}
+  {@const dying = R.isDying(c)}
+  <div
+    class={member ? "member" : "row"}
+    class:active
+    class:selected={c.id === selected?.id}
+    class:gone={state === "defeated"}
+    class:bloodied={state === "bloodied"}
+    aria-current={active ? "step" : undefined}
+  >
+    <!-- The whole row selects: this button lies under it, and only the row's own buttons (death saves, a
+         condition's ✕) take clicks above it. -->
+    <button class="pick" aria-label={t.select(c.label ? `${c.name}, ${c.label}` : c.name)} aria-pressed={c.id === selected?.id} onclick={() => (selectedId = c.id)}></button>
+    <div class="line">
+      {#if !member}
+        <!-- Whose turn it is: its initiative in a green hexagon. -->
+        <span class="init dice" class:muted={!active} class:now={active}>{c.initiative ?? "–"}</span>
+        {@render hex(c, active ? "now" : "")}
+      {/if}
+      <div class="who">
+        <span class="name-line">
+          <strong>{c.name}</strong>
+          {#if c.ally}<span class="ally-tag small">{t.ally}</span>{/if}
+          {#if c.label}<span class="muted small">{c.label}</span>{/if}
+        </span>
+        {#if dying}
+          <!-- A downed character's death saves, where its HP would be. -->
+          <span class="saves">
+            {@render pips(c, "deathSuccesses")}
+            {@render pips(c, "deathFailures")}
+            {#if state === "dead" || state === "stable"}<span class="label" class:danger={state === "dead"} class:accent={state === "stable"}>{t.health[state]}</span>{/if}
+          </span>
+        {:else}
+          {@render hpLine(c)}
+        {/if}
+      </div>
+      {#if !member}<span class="ac dice strong"><i class="ti ti-shield muted" role="img" aria-label={t.armorClass}></i>{c.ac ?? "–"}</span>{/if}
+    </div>
+    {#if c.concentrating || c.conditions.length > 0}
+      <div class="tags" class:indent={!member}>
+        {#if c.concentrating}<span class="small-tag conc">{t.concentrating}</span>{/if}
+        {#each c.conditions as cond (cond.index)}
+          <span class="small-tag cond">
+            {cond.name}
+            <button class="tag-x" aria-label={t.removeCondition(cond.name, c.name)} onclick={() => toggleCondition(c, cond)}>
+              <i class="ti ti-x" aria-hidden="true"></i>
+            </button>
+          </span>
+        {/each}
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
 <!-- Right of the campaign header's search bar, while rolling initiative and during the fight. -->
 {#snippet headerActions()}
   <div class="header-actions">
@@ -556,21 +540,6 @@
     <img class="hex {extra}" {src} alt="" />
   {:else}
     <span class="hex {extra}" class:monster={c.kind !== "character"} aria-hidden="true">{c.name.charAt(0)}</span>
-  {/if}
-{/snippet}
-
-<!-- Rolling initiative: one row of a `.setup-side` grid: the label, the modifier (when known), the field and a re-roll
-     button (none for a character, which rolls its own). -->
-{#snippet initiative(bonus: number | null, name: string, value: number | null, onset: (v: number | null) => void, onreroll: (() => void) | null)}
-  <span class="muted small" aria-hidden="true">{t.setupInitiative}</span>
-  <span class="muted small dice">{bonus === null ? "" : signed(bonus)}</span>
-  <input class="text-field dice init-field setup-field" type="number" min={-R.MAX_NUMBER} max={R.MAX_NUMBER} aria-label={t.initiativeOf(name)} value={value ?? ""} oninput={(e) => onset(typed(e))} />
-  {#if onreroll}
-    <button class="icon-btn icon-btn-lg" aria-label={t.rerollOne(name)} onclick={onreroll}>
-      <i class="ti ti-dice-5" aria-hidden="true"></i>
-    </button>
-  {:else}
-    <span class="icon-btn-lg" aria-hidden="true"></span>
   {/if}
 {/snippet}
 
@@ -600,121 +569,18 @@
 {:else if !run || !encounter}
   <p class="status muted" role="status">{t.loading}</p>
 {:else if run.round === 0}
-  <div class="run">
-    <header class="bar">
-      <h1 class="title">{encounter.name}</h1>
-    </header>
+  <RollInitiative
+    name={encounter.name}
+    {run}
+    change={changeSetup}
+    onstart={begin}
+    onerror={(message) => (saveError = message)}
+    picture={pictureOf}
+    dice={(c) => hpDice(rowByKey.get(entryKey(c))?.fields)}
+  >
     {#if saveError}<p class="error" role="alert">{saveError}</p>{/if}
     {#if lookupError}<p class="error" role="alert">{lookupError}</p>{/if}
-
-    <section class="setup panel" aria-labelledby="setup-title">
-      <div class="setup-head">
-        <h2 id="setup-title" class="label">{t.setup}</h2>
-        {#if groups.length > 0}<button class="btn" onclick={rerollAll}><i class="ti ti-dice-5" aria-hidden="true"></i>{t.reroll}</button>{/if}
-      </div>
-      {#if run.combatants.length === 0}
-        <p class="muted">{t.nobody}</p>
-      {/if}
-      <ul class="setup-list">
-        {#each groups as g (g.key)}
-          {@const first = g.members[0]}
-          {@const apart = isSeparate(g)}
-          {@const dice = hpDice(rowByKey.get(entryKey(first))?.fields)}
-          <li class="setup-row">
-            {@render hex(first)}
-            <span class="setup-name">
-              <strong>{groupName(g)}</strong>
-              <!-- Each monster's label, to tell its mini apart on the table. -->
-              <span class="setup-hp" role="group" aria-label={t.setupLabel}>
-                {#each g.members as m (m.id)}
-                  <label class="hp-field">
-                    {#if g.members.length > 1}<span class="muted small" aria-hidden="true">{m.name.match(/ (\d+)$/)?.[1] ?? ""}</span>{/if}
-                    <input
-                      class="text-field label-input"
-                      maxlength="40"
-                      autocomplete="off"
-                      placeholder={t.labelHint}
-                      aria-label={t.labelOf(m.name)}
-                      value={m.label}
-                      onchange={(e) => setLabel(m, e.currentTarget.value)}
-                    />
-                  </label>
-                {/each}
-              </span>
-            </span>
-            {#if g.members.length > 1}
-              <label class="check">
-                <input type="checkbox" checked={apart} onchange={() => toggleSeparate(g)} />
-                {t.separately}
-              </label>
-            {/if}
-            <!-- The same fixed grid on every row: label, modifier or hit dice, field, dice button. -->
-            <span class="setup-side">
-              {#if !apart}
-                {@render initiative(first.initiativeBonus, first.name, first.initiative, (v) => setInitiative(g.members.map((m) => m.id), v), () => rerollGroup(g))}
-              {/if}
-              <span class="muted small" aria-hidden="true">{t.setupHp}</span>
-              <span class="muted small dice">{dice ? `(${dice})` : ""}</span>
-              <!-- Each monster's HP, from Prepare or its stat block; typed over here before the fight starts. -->
-              <span class="setup-hp setup-field" role="group" aria-label={t.setupHp}>
-                {#each g.members as m (m.id)}
-                  <label class="hp-field">
-                    {#if g.members.length > 1}<span class="muted small" aria-hidden="true">{m.name.match(/ (\d+)$/)?.[1] ?? ""}</span>{/if}
-                    <input
-                      class="text-field dice hp-input"
-                      type="number"
-                      min="1"
-                      max={R.MAX_NUMBER}
-                      placeholder="–"
-                      aria-label={t.hpOf(m.name)}
-                      value={m.maxHp || ""}
-                      onchange={(e) => setSetupHp(m, e.currentTarget)}
-                    />
-                  </label>
-                {/each}
-              </span>
-              {#if dice}
-                <button class="icon-btn icon-btn-lg" aria-label={t.rollHp(groupName(g))} disabled={rollingHp} onclick={() => rollGroupHp(g, dice)}>
-                  <i class="ti ti-dice-5" aria-hidden="true"></i>
-                </button>
-              {:else}
-                <span class="icon-btn-lg" aria-hidden="true"></span>
-              {/if}
-            </span>
-          </li>
-          {#if apart}
-            {#each g.members as m (m.id)}
-              <li class="setup-row sub">
-                <span class="setup-name">{m.name}</span>
-                <span class="setup-side">
-                  {@render initiative(m.initiativeBonus, m.name, m.initiative, (v) => setInitiative([m.id], v), async () => setInitiative([m.id], await roll(m.initiativeBonus)))}
-                </span>
-              </li>
-            {/each}
-          {/if}
-        {/each}
-        {#each pcs as c (c.id)}
-          <li class="setup-row">
-            {@render hex(c)}
-            <span class="setup-name">
-              <strong>{c.name}</strong>
-              {#if subLine(c)}<span class="muted small">{subLine(c)}</span>{/if}
-            </span>
-            <span class="setup-side">
-              {@render initiative(pcBonus(c), c.name, c.initiative, (v) => setInitiative([c.id], v), null)}
-            </span>
-          </li>
-        {/each}
-      </ul>
-      <div class="setup-foot">
-        {#if missing > 0}<span class="muted" role="status">{t.missing(missing)}</span>{/if}
-        <button class="btn btn-primary" disabled={missing > 0 || run.combatants.length === 0} onclick={begin}>
-          {t.begin}
-          <i class="ti ti-player-play" aria-hidden="true"></i>
-        </button>
-      </div>
-    </section>
-  </div>
+  </RollInitiative>
 {:else}
   <div class="run">
     <header class="bar turn-bar">
@@ -725,20 +591,17 @@
         </div>
         <div class="acting">
           <span class="label accent">{t.acting}</span>
-          <h1 class="title">{current?.name ?? ""}</h1>
+          <h1 class="title">{R.groupName(acting)}</h1>
         </div>
       </div>
       <div class="acting-line">
-        {#if current}
+        {#if acting.length === 1}
+          {@const current = acting[0]}
           {@const state = R.health(current)}
-          <!-- Who acts, at a glance: label, HP, AC, state, concentration and conditions. -->
+          <!-- Who acts, at a glance: label, HP, AC, state, concentration and conditions (a group's are in the order). -->
             {#if current.label}<span class="muted">{current.label}</span>{/if}
             {#if !R.isDying(current)}
-              <span class="hp-line">
-                <span class="dice strong hp-text">{hpText(current)}</span>
-                <span class="hp-bar"><span class="hp-fill {hpLevel(current)}" style:width="{hpShare(current) * 100}%"></span></span>
-                {#if current.tempHp > 0}<span class="dice smaller accent">+{fmt.format(current.tempHp)}</span>{/if}
-              </span>
+              {@render hpLine(current)}
             {/if}
             <span class="ac dice strong"><i class="ti ti-shield muted" role="img" aria-label={t.armorClass}></i>{current.ac ?? "–"}</span>
             {#if state}<span class="label" class:danger={state !== "stable"} class:accent={state === "stable"}>{t.health[state]}</span>{/if}
@@ -752,7 +615,7 @@
             <i class="ti ti-map" aria-hidden="true"></i>{t.map}
           </button>
         {/if}
-        <button class="btn btn-lg" disabled={run.round === 1 && run.turn === 0} onclick={() => step(-1)}>
+        <button class="btn btn-lg" disabled={R.stepTurn(run, -1) === run} onclick={() => step(-1)}>
           <i class="ti ti-chevron-left" aria-hidden="true"></i>{t.previous}
         </button>
         <button class="btn btn-primary" onclick={() => step(1)}>
@@ -766,62 +629,54 @@
     <div class="columns">
       <!-- 1. Initiative -->
       <section class="order" aria-label={t.order} bind:this={orderList}>
-        {#each run.combatants as c, i (c.id)}
-          {@const active = i === run.turn}
-          {@const state = R.health(c)}
-          {@const dying = R.isDying(c)}
-          <div
-            class="row"
-            class:active
-            class:selected={c.id === selected?.id}
-            class:gone={state === "defeated"}
-            class:bloodied={state === "bloodied"}
-            aria-current={active ? "step" : undefined}
-          >
-            <!-- The whole row selects: this button lies under it, and only the row's own buttons (death saves, a
-                 condition's ✕) take clicks above it. -->
-            <button class="pick" aria-label={t.select(c.label ? `${c.name}, ${c.label}` : c.name)} aria-pressed={c.id === selected?.id} onclick={() => (selectedId = c.id)}></button>
-            <div class="line">
-              <!-- Whose turn it is: its initiative in a green hexagon. -->
-              <span class="init dice" class:muted={!active} class:now={active}>{c.initiative ?? "–"}</span>
-              {@render hex(c, active ? "now" : "")}
-              <div class="who">
-                <span class="name-line">
-                  <strong>{c.name}</strong>
-                  {#if c.ally}<span class="ally-tag small">{t.ally}</span>{/if}
-                  {#if c.label}<span class="muted small">{c.label}</span>{/if}
-                </span>
-                {#if dying}
-                  <!-- A downed character's death saves, where its HP would be. -->
-                  <span class="saves">
-                    {@render pips(c, "deathSuccesses")}
-                    {@render pips(c, "deathFailures")}
-                    {#if state === "dead" || state === "stable"}<span class="label" class:danger={state === "dead"} class:accent={state === "stable"}>{t.health[state]}</span>{/if}
+        {#each R.turns(run.combatants) as members (members[0].id)}
+          {#if members.length === 1}
+            {@render row(members[0])}
+          {:else}
+            {@const key = members[0].id}
+            {@const isOpen = !!open[key]}
+            {@const all = R.together(members)}
+            {@const state = R.health(all)}
+            {@const active = acting.some((c) => members.includes(c))}
+            {@const labels = [...new Set(members.map((c) => c.label).filter(Boolean))].join(", ")}
+            {@const conds = [...new Set(members.flatMap((c) => c.conditions.map((x) => x.name)))]}
+            {@const concentrating = members.some((c) => c.concentrating)}
+            <!-- A group, as in Roll initiative: one row that opens its members, each selected on its own. -->
+            <div
+              class="row"
+              class:active
+              class:selected={!isOpen && members.some((c) => c.id === selected?.id)}
+              class:gone={members.every((c) => R.health(c) === "defeated")}
+              class:bloodied={state === "bloodied"}
+              aria-current={active ? "step" : undefined}
+            >
+              <button class="pick" aria-label={t.membersOf(R.groupName(members), hpText(all))} aria-expanded={isOpen} onclick={() => (open[key] = !isOpen)}></button>
+              <div class="line">
+                <span class="init dice" class:muted={!active} class:now={active}>{all.initiative ?? "–"}</span>
+                {@render hex(all, active ? "now" : "")}
+                <div class="who">
+                  <span class="name-line">
+                    <strong>{R.groupName(members)}</strong>
+                    {#if all.ally}<span class="ally-tag small">{t.ally}</span>{/if}
+                    {#if labels}<span class="muted small">{labels}</span>{/if}
                   </span>
-                {:else}
-                  <span class="hp-line">
-                    <span class="dice strong hp-text">{hpText(c)}</span>
-                    <span class="hp-bar"><span class="hp-fill {hpLevel(c)}" style:width="{hpShare(c) * 100}%"></span></span>
-                    {#if c.tempHp > 0}<span class="dice smaller accent">+{fmt.format(c.tempHp)}</span>{/if}
-                  </span>
-                {/if}
+                  {@render hpLine(all)}
+                </div>
+                <span class="ac dice strong"><i class="ti ti-shield muted" role="img" aria-label={t.armorClass}></i>{all.ac ?? "–"}</span>
+                <i class="ti {isOpen ? 'ti-chevron-up' : 'ti-chevron-down'} muted" aria-hidden="true"></i>
               </div>
-              <span class="ac dice strong"><i class="ti ti-shield muted" role="img" aria-label={t.armorClass}></i>{c.ac ?? "–"}</span>
+              {#if isOpen}
+                <div class="members">
+                  {#each members as c (c.id)}{@render row(c, true)}{/each}
+                </div>
+              {:else if concentrating || conds.length > 0}
+                <div class="indent tags">
+                  {#if concentrating}<span class="small-tag conc">{t.concentrating}</span>{/if}
+                  {#each conds as name (name)}<span class="small-tag cond plain">{name}</span>{/each}
+                </div>
+              {/if}
             </div>
-            {#if c.concentrating || c.conditions.length > 0}
-              <div class="indent tags">
-                {#if c.concentrating}<span class="small-tag conc">{t.concentrating}</span>{/if}
-                {#each c.conditions as cond (cond.index)}
-                  <span class="small-tag cond">
-                    {cond.name}
-                    <button class="tag-x" aria-label={t.removeCondition(cond.name, c.name)} onclick={() => toggleCondition(c, cond)}>
-                      <i class="ti ti-x" aria-hidden="true"></i>
-                    </button>
-                  </span>
-                {/each}
-              </div>
-            {/if}
-          </div>
+          {/if}
         {/each}
       </section>
 
@@ -1052,11 +907,6 @@
     overflow-wrap: anywhere;
   }
 
-  .bar > .title {
-    flex: 1;
-    font: var(--text-h2);
-  }
-
   .stat,
   .acting {
     display: flex;
@@ -1114,12 +964,6 @@
     min-height: var(--control-height-lg);
   }
 
-  .btn-quiet {
-    border-color: transparent;
-    background: none;
-    color: var(--color-text-muted);
-  }
-
   .accent {
     color: var(--color-accent);
   }
@@ -1148,111 +992,10 @@
     flex: 1 1 auto;
   }
 
-  /* ---- Rolling initiative ---- */
-  .setup {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-    min-height: 0;
-    max-width: var(--wizard-content-width);
-    padding: var(--space-6);
-  }
-
-  .setup-list {
-    min-height: 0;
-    overflow-y: auto;
-  }
-
-  .setup-head,
-  .setup-foot {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-4);
-  }
-
-  .setup-foot {
-    justify-content: flex-end;
-  }
-
-  .setup-list {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .setup-row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-2) var(--space-4);
-    border: var(--border-width) solid var(--color-border);
-    border-radius: var(--radius-md);
-  }
-
-  .setup-row.sub {
-    margin-left: var(--space-8);
-  }
-
-  .setup-name {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-width: 0;
-  }
-
-  /* Fixed columns, so every card's labels, modifiers, fields and dice buttons line up. */
-  .setup-side {
-    display: grid;
-    flex: none;
-    grid-template-columns: var(--setup-label-col) var(--setup-mod-col) var(--setup-field-col) var(--control-height);
-    align-items: center;
-    gap: var(--space-1) var(--space-3);
-  }
-
-  /* Against the dice button; several monsters' HP fields wrap. */
-  .setup-field {
-    justify-self: end;
-  }
-
-  .setup-side .setup-hp {
-    justify-content: flex-end;
-    margin-top: 0;
-  }
-
-  .setup-hp {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-1) var(--space-3);
-    margin-top: var(--space-1);
-  }
-
-  .hp-field {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-  }
-
-  .hp-input {
-    width: var(--level-input-width);
-  }
-
-  .init-field {
-    width: var(--level-input-width);
-  }
-
   /* A monster on the party's side. */
   .ally-tag {
     color: var(--color-accent);
     font-weight: var(--weight-bold);
-  }
-
-  .label-input {
-    width: var(--mini-label-width);
   }
 
   .check {
@@ -1333,23 +1076,50 @@
     background: var(--color-surface);
   }
 
-  .row.bloodied {
+  .row.bloodied,
+  .member.bloodied {
     background: var(--color-danger-soft);
   }
 
-  .row.selected {
+  .row.selected,
+  .member.selected {
     border-color: var(--color-border-strong);
     background: var(--color-surface-sunken);
   }
 
-  /* The active turn: a thicker potion border, the padding one pixel less so nothing moves. */
+  /* The active turn: a soft potion tint, over the bloodied one (the turn bar and HP bar still show that). */
   .row.active {
-    padding: calc(var(--space-2) - var(--border-width)) calc(var(--space-3) - var(--border-width));
-    border: calc(2 * var(--border-width)) solid var(--color-accent);
+    background: var(--color-accent-soft);
   }
 
-  .row.gone {
+  /* The tint is too close to the conditions' ember for small text. */
+  .row.active > .tags .small-tag {
+    background: var(--color-surface);
+  }
+
+  .row.gone,
+  .member.gone {
     color: var(--color-text-muted);
+  }
+
+  /* An open group's members, under its row. */
+  .members {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin-top: var(--space-1);
+  }
+
+  .member {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-3);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-bg);
   }
 
   /* Under the whole row, so a click anywhere on it selects; its focus ring is the row's outline. */
@@ -1365,13 +1135,15 @@
 
   /* Above the button, letting clicks through except on its own buttons. */
   .line,
-  .row > .tags {
+  .row > .tags,
+  .member > .tags {
     position: relative;
     pointer-events: none;
   }
 
   .line :global(button),
-  .row > .tags :global(button) {
+  .row > .tags :global(button),
+  .member > .tags :global(button) {
     pointer-events: auto;
   }
 
@@ -1489,6 +1261,10 @@
     padding-right: 0;
     border-color: var(--ember);
     color: var(--ember);
+  }
+
+  .small-tag.plain {
+    padding-right: var(--space-1);
   }
 
   .tag-x {

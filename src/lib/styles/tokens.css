@@ -148,11 +148,21 @@
   --settings-list-height: 320px;
   --select-width: 280px;
   --acting-bar-width: 160px; /* the HP bar of who acts, in Run's turn bar */
-  --mini-label-width: 120px; /* a monster's label in Run's Roll initiative */
-  /* Roll initiative's columns on every card: "Initiative" / "HP", the modifier / hit dice, the fields */
-  --setup-label-col: 80px;
-  --setup-mod-col: 120px;
-  --setup-field-col: calc(var(--level-input-width) + var(--space-5)); /* one field, and a group's monster number */
+  /* Run's Roll initiative (docs/Initiative). */
+  --setup-control-height: 44px;
+  --setup-init-width: 72px;
+  --setup-player-init-width: 56px;
+  --setup-player-width: 240px; /* a player's initiative, picture and name */
+  --setup-mode-width: 26px; /* the advantage and disadvantage buttons */
+  --setup-hex-width: 52px;
+  --setup-hex-height: 46px;
+  --setup-name-min: 120px;
+  --setup-label-width: 96px;
+  --setup-hp-width: 64px;
+  --setup-hp-col: 132px;
+  --setup-member-width: 300px; /* one monster of a group: its label and HP */
+  --setup-order-min: 240px;
+  --setup-order-width: 300px;
   --start-width: 720px;
   --start-aside-width: 600px;
   --search-width: 360px;
@@ -175,7 +185,7 @@
   --reading-width: 860px;
   --preview-width: 440px;
   --avatar-pick-size: 160px;
-  --wizard-content-width: 1040px;
+  --wizard-content-width: 1184px;
   --character-card-width: 300px; /* room for the name beside the picture */
   /* A character card's square picture and the level hexagon at its lower right; one hexagon in the party band. */
   --character-portrait-size: 120px;

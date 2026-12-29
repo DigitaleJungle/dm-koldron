@@ -45,6 +45,8 @@ export type AddonSummary = {
   searchCampaign: boolean;
   /** A panel at the window's right side, over any screen, opened by a button named `label` with the Tabler icon `icon`. */
   panel: { label: string; icon: string; entry: string } | null;
+  /** Buttons named `label` with the Tabler icon `icon`, in the header of a campaign's `screen`; its background page answers. */
+  header: { id: string; label: string; icon: string; screen: "home" | "characters" | "encounters" | "sessions" }[];
   /** The campaigns the addon showed (true) or hid (false) that screen in (`campaign.setVisible`); others follow its
    * `visible`. */
   campaignVisibility: Record<string, boolean>;

@@ -1,10 +1,10 @@
 // The loaded addons, plus what the app tells their background pages: whether something live (a running encounter or
-// session) is on screen, and a count that goes up whenever an addon saved a character, so screens showing
+// session) is on screen, how often a fight moved a turn, and a count that goes up whenever an addon saved a character, so screens showing
 // characters read them again.
 import { untrack } from "svelte";
 import { listAddons, type AddonSummary } from "$lib/api/addons";
 
-export const addons = $state<{ list: AddonSummary[]; live: number; charactersChanged: number }>({ list: [], live: 0, charactersChanged: 0 });
+export const addons = $state<{ list: AddonSummary[]; live: number; turns: number; charactersChanged: number }>({ list: [], live: 0, turns: 0, charactersChanged: 0 });
 
 let loading: Promise<void> | null = null;
 

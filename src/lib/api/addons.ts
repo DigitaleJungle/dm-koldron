@@ -87,9 +87,6 @@ export const panelIn = (addon: AddonSummary, section: string) => addon.settings.
 /** Mirrors `NewPack` in src-tauri/src/packs.rs: the manifest, and each data file by its path. */
 export type NewPack = { manifest: unknown; files: Record<string, unknown>; images?: unknown; license?: string };
 
-/** Mirrors `PickedFile`: a path inside the picked folder, and the text when the file is UTF-8 text. */
-export type PickedFile = { path: string; text: string | null };
-
 /** The addons in the data folder as it is now, valid ones first, then the ones uninstalled since start. Rejects with
  * a StorageError. */
 export function listAddons(): Promise<AddonSummary[]> {
@@ -185,11 +182,6 @@ export function addonFetch(addon: string, options: FetchOptions, body: Uint8Arra
 /** Empty when the user cancelled. */
 export function addonPickFile(addon: string, extensions: string[]): Promise<ArrayBuffer> {
   return invoke("addon_pick_file", { addon, extensions });
-}
-
-/** Null when the user cancelled. */
-export function addonPickFolder(addon: string): Promise<PickedFile[] | null> {
-  return invoke("addon_pick_folder", { addon });
 }
 
 export function addonCharacters(addon: string, campaign: string): Promise<Character[]> {

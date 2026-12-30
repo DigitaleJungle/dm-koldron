@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.6.2] - 2026-12-30
+
+### Changed
+
+- Addons can no longer read a whole folder you pick at once (`files.pickFolder`, which none of our own addons used). They use the `folders.*` calls, which need a permission.
+
+### Fixed
+
+- A click in another addon's page closes the popup under the global search bar.
+- Saving a homebrew form keeps the cursor in the field you were typing in.
+- The addon documentation lists the `library` field again.
+
 ## [1.6.1] - 2026-12-30
 
 ### Added

@@ -56,7 +56,6 @@ pub fn run() {
             commands::addons::addon_remove_pack,
             commands::addons::addon_fetch,
             commands::addons::addon_pick_file,
-            commands::addons::addon_pick_folder,
             commands::addons::addon_storage_get,
             commands::addons::addon_settings_get,
             commands::addons::addon_settings_secrets,

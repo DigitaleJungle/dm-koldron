@@ -65,6 +65,17 @@
   $effect(() => {
     if (changed) justSaved = false;
   });
+  // The cards are inert while saving, which takes the focus from the field in use: it gets it back, unless it moved on.
+  let cards: HTMLElement | undefined = $state();
+  let field: Element | null = null;
+  $effect.pre(() => {
+    if (saving) field = document.activeElement;
+  });
+  $effect(() => {
+    if (saving || !field) return;
+    if (document.activeElement === document.body && cards?.contains(field)) (field as HTMLElement).focus({ preventScroll: true });
+    field = null;
+  });
   const status = $derived(changed ? "unsaved" : justSaved ? "saved" : "clean");
 
   let barHeight = $state(0);
@@ -132,7 +143,7 @@
 
   <div class="layout">
     <!-- Not while saving: what's typed then would count as saved. -->
-    <div class="cards" inert={saving}>
+    <div class="cards" bind:this={cards} inert={saving}>
       {@render children()}
       {#if deleter && !nav}<div class="delete">{@render deleter()}</div>{/if}
     </div>

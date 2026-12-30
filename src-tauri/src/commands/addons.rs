@@ -31,7 +31,7 @@ use tauri_plugin_dialog::DialogExt;
 pub const SCHEME: &str = "koldron-addon";
 /// The most `net.fetch` reads, and the largest file `files.pickFile` hands over.
 const MAX_BYTES: u64 = 200 * 1024 * 1024;
-/// `files.pickFolder`: at most this many files, together at most `MAX_BYTES`.
+/// An addon's .zip: at most this many files.
 const MAX_FILES: usize = 10_000;
 /// The most `storage.set` keeps.
 const MAX_STORAGE: usize = 10 * 1024 * 1024;
@@ -944,40 +944,8 @@ pub async fn addon_pick_file(app: AppHandle, addon: String, extensions: Vec<Stri
     .await
 }
 
-/// A file of a picked folder: its path inside the folder (with `/`), and its text when it's UTF-8 text.
-#[derive(Debug, Serialize, PartialEq)]
-pub struct PickedFile {
-    pub path: String,
-    pub text: Option<String>,
-}
-
-/// `files.pickFolder`: the user picks a folder; every file in it (and its subfolders) comes back, never its path.
-#[tauri::command]
-pub async fn addon_pick_folder(app: AppHandle, addon: String) -> Result<Option<Vec<PickedFile>>, StorageError> {
-    blocking(move || {
-        self::addon(&app, &addon)?;
-        let Some(root) = picked_path(dialog(&app).blocking_pick_folder())? else { return Ok(None) };
-        read_folder(&root).map(Some)
-    })
-    .await
-}
-
-fn read_folder(root: &Path) -> Result<Vec<PickedFile>, StorageError> {
-    let (mut files, mut total) = (Vec::new(), 0u64);
-    walk(root, |path, entry| {
-        total += entry.metadata()?.len();
-        if files.len() == MAX_FILES || total > MAX_BYTES {
-            return Err(StorageError::Invalid(format!("The folder has more than {MAX_FILES} files or {} MB.", MAX_BYTES / 1024 / 1024)));
-        }
-        files.push(PickedFile { path, text: String::from_utf8(fs::read(entry.path())?).ok() });
-        Ok(())
-    })?;
-    files.sort_by(|a, b| a.path.cmp(&b.path));
-    Ok(files)
-}
-
 /// Calls `visit` with every file under `root`, with its path inside `root` (with `/`). Links are skipped: they could
-/// lead out of the folder the user picked.
+/// lead out of the folder.
 fn walk(root: &Path, mut visit: impl FnMut(String, &fs::DirEntry) -> Result<(), StorageError>) -> Result<(), StorageError> {
     let mut todo = vec![root.to_path_buf()];
     while let Some(dir) = todo.pop() {
@@ -2612,18 +2580,6 @@ mod tests {
         assert!(!library_visible(&data, "tabbed"));
         fs::write(data.join("addon-data/tabbed/library.json"), "not json").unwrap();
         assert!(library_visible(&data, "tabbed"));
-    }
-
-    #[test]
-    fn a_picked_folder_comes_back_with_relative_paths_and_text_only_for_text() {
-        let dir = temp_dir("pick");
-        fs::create_dir_all(dir.join("data")).unwrap();
-        fs::write(dir.join("pack.json"), "{}").unwrap();
-        fs::write(dir.join("data/c.json"), "[]").unwrap();
-        fs::write(dir.join("data/icon.png"), [0xff, 0xfe, 0x00]).unwrap();
-        let got = read_folder(&dir).unwrap();
-        let want = [("data/c.json", Some("[]")), ("data/icon.png", None), ("pack.json", Some("{}"))];
-        assert_eq!(got.iter().map(|f| (f.path.as_str(), f.text.as_deref())).collect::<Vec<_>>(), want);
     }
 
     fn zip_of(files: &[(&str, &str)]) -> io::Cursor<Vec<u8>> {

@@ -61,6 +61,7 @@
   <section
     id={popupId(addon.id)}
     aria-label={addon.search!.label}
+    class="addon-popup"
     class:shown
     inert={!shown}
     style:--left="{place.left}px"
@@ -99,6 +100,11 @@
   .shown {
     opacity: 1;
     pointer-events: auto;
+  }
+
+  /* A click in another page's frame never reaches this window: while the popup shows, it falls through and closes it. */
+  :global(body:has(.addon-popup.shown) iframe:not(.addon-popup iframe)) {
+    pointer-events: none;
   }
 
   section :global(iframe) {

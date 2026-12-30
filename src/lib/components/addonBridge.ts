@@ -43,7 +43,6 @@ import {
   addonCheckRequest,
   addonPacks,
   addonPickFile,
-  addonPickFolder,
   addonRemovePack,
   addonSaveCharacter,
   addonSetCharacterPicture,
@@ -210,8 +209,6 @@ export async function answer(addon: string, call: string, args: unknown[], host:
       if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length < 0) throw new Error("files.read needs a byte offset and length.");
       return addonReadOpened(addon, String(args[0]), offset, length);
     }
-    case "files.pickFolder":
-      return addonPickFolder(addon);
     case "files.saveFile": {
       if (!(args[1] instanceof ArrayBuffer)) throw new Error("files.saveFile needs the file as an ArrayBuffer.");
       return addonSaveFile(addon, String(args[0] ?? ""), new Uint8Array(args[1]));

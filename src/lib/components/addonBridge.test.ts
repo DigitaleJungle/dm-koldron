@@ -6,7 +6,6 @@ vi.mock("$lib/api/addons", () => ({
   addonRemovePack: vi.fn(async () => undefined),
   addonFetch: vi.fn(async () => new ArrayBuffer(3)),
   addonPickFile: vi.fn(async () => new ArrayBuffer(0)),
-  addonPickFolder: vi.fn(async () => null),
   addonStorageGet: vi.fn(async () => ({ saved: true })),
   addonStorageSet: vi.fn(async () => undefined),
   addonCharacters: vi.fn(async () => []),

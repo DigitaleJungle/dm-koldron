@@ -29,6 +29,8 @@
     onopencampaignscreen,
     onworldpicture,
     onopenentry,
+    onopensearch,
+    onbadge,
     onheight,
     besideHomebrew = false,
     group,
@@ -55,8 +57,12 @@
     onopencampaignscreen?: (campaign: string, state: string | null) => Promise<void>;
     /** Only the world page: `world.setPicture` stores a picture for the NPC or location open. */
     onworldpicture?: (campaign: string, kind: string, id: string, slot: string, bytes: Uint8Array) => Promise<void>;
-    /** Only the global search's popup page: `ui.openEntry` opens a pack entry in the Library. */
+    /** Only the global search's popup page: `ui.openEntry` opens a pack entry, a campaign's item or an addon's place. */
     onopenentry?: (entry: EntryPlace) => Promise<void>;
+    /** Only the global search's popup page: `ui.openSearch` opens the search screen with a text. */
+    onopensearch?: (text: string) => Promise<void>;
+    /** Only the global search's popup page: `ui.setBadge` puts a dot on the addon's button until the popup shows. */
+    onbadge?: () => void;
     /** Hears the height the page asks for (`ui.setHeight`). */
     onheight?: (px: number) => void;
     /** Only the addon's Library tab page: `homebrew.openDraft` opens the form beside it. */
@@ -169,6 +175,14 @@
       openEntry: async (entry: EntryPlace) => {
         if (!onopenentry) throw new Error("ui.openEntry works only from the addon's search page.");
         await onopenentry(entry);
+      },
+      openSearch: async (text: string) => {
+        if (!onopensearch) throw new Error("ui.openSearch works only from the addon's search page.");
+        await onopensearch(text);
+      },
+      setBadge: () => {
+        if (!onbadge) throw new Error("ui.setBadge works only from the addon's search page.");
+        onbadge();
       },
       openHomebrewBeside: (kind: string, draft: Record<string, unknown>) => {
         if (!besideHomebrew) throw new Error("A homebrew form opens beside the addon's Library tab only.");

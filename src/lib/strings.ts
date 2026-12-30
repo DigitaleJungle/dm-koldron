@@ -1069,6 +1069,8 @@ export const strings = {
     error: (reason: string) => `Search failed. ${reason}`,
     inCampaign: (name: string) => `In ${name}`,
     everything: "Search everything",
+    classic: "Classic search",
+    unseen: (label: string) => `${label} (new answer)`,
     badAnswer: (addon: string) => `${addon} gave an answer that couldn't be used.`,
   },
 

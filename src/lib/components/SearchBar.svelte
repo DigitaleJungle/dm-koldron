@@ -1,3 +1,8 @@
+<script module lang="ts">
+  /** The addon's search is on in the bar: every screen has a bar of its own, and the next one goes on with it. */
+  let addonOn = false;
+</script>
+
 <script lang="ts">
   // The global search bar: while typing, a dropdown of the best 8 results. Arrow keys move, Enter opens the
   // highlighted result (or the search screen when none is), Escape closes. A combobox with a listbox (WAI-ARIA).
@@ -26,6 +31,12 @@
   const campaign = $derived(campaigns.scope ?? undefined);
 
   const ask = new AddonSearch(() => "global", () => ({ popup: true }));
+  ask.on = addonOn;
+
+  function ontoggle(on: boolean) {
+    addonOn = on;
+    find();
+  }
 
   async function find() {
     const mine = ++asked;
@@ -67,8 +78,10 @@
 
 <div class="search-bar" class:large {onfocusout}>
   <label for="{id}-input" class="sr-only">{t.label}</label>
-  <SearchField search={ask} text={query} quiet onasked={() => (query = "")} ontoggle={find}>
-    <i class="ti ti-search" aria-hidden="true"></i>
+  <SearchField search={ask} text={query} quiet onasked={() => (query = "")} {ontoggle}>
+    {#snippet children(toggle)}
+    <!-- Only a picture, until the addon's search is on: then it goes back to the normal search. -->
+    <button type="button" class="ti ti-search" disabled={!ask.on} aria-hidden={!ask.on} aria-label={t.classic} title={ask.on ? t.classic : undefined} onclick={toggle}></button>
     <input
       id="{id}-input"
       type="search"
@@ -85,6 +98,7 @@
       onfocus={() => (open = !!query.trim() && !ask.on)}
       {onkeydown}
     />
+    {/snippet}
   </SearchField>
   <div class="dropdown" hidden={!open}>
     {#if error}
@@ -120,11 +134,21 @@
 
   .ti-search {
     position: absolute;
-    left: var(--space-3);
-    top: 50%;
-    transform: translateY(-50%);
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: calc(var(--space-3) + var(--space-5));
+    padding: 0 0 0 var(--space-3);
+    border: none;
+    border-radius: var(--radius-md);
+    background: none;
     color: var(--color-text-muted);
-    pointer-events: none;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .ti-search:disabled {
+    pointer-events: none; /* a click goes to the field under it */
   }
 
   input {

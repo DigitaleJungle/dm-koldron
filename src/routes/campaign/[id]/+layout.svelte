@@ -37,9 +37,9 @@
   });
 </script>
 
-<!-- Pages under this layout only render once the campaign is loaded. -->
+<!-- Pages under this layout only render once their campaign is loaded: they read it once, so not while another one is still open. -->
 {#if campaigns.current}
-  <CampaignShell campaign={campaigns.current}>{@render children()}</CampaignShell>
+  <CampaignShell campaign={campaigns.current}>{#if campaigns.current.id === campaignId}{@render children()}{/if}</CampaignShell>
 {:else}
   <main class="status">
     {#if error}

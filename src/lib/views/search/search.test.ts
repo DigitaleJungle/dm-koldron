@@ -28,6 +28,7 @@ describe("search results", () => {
     expect(hitMeta(spell)).toBe("Spells · SRD 5.2 · Catalog");
     const mira: SearchHit = { ...hit("characters", "Mira"), pack: "", source: "Strahd", index: "a", campaign: "c1" };
     expect(hitAddress(mira)).toBe("/campaign/c1/characters?edit=a");
+    expect(hitAddress({ ...mira, kind: "sessions" })).toBe("/campaign/c1/sessions/a");
     expect(hitMeta(mira)).toBe("Characters · Strahd");
     expect(hitMeta(mira, false)).toBe("Strahd · Characters");
     expect(hitMeta(spell, false)).toBe("SRD 5.2 · Catalog");

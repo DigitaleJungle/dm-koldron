@@ -53,6 +53,7 @@ export const hitAddress = (hit: SearchHit, base = "/library") =>
   // An addon's campaign entry in its campaign screen there; else its tab, in the app-wide Library only.
   hit.kind.startsWith(ADDON) ? (screenOf(hit) && hit.campaign ? campaignScreenAddress(hit.campaign, hit.pack, hit.state) : libraryTabAddress(hit.pack, hit.state))
   : hit.kind === CHARACTERS ? `/campaign/${hit.campaign}/characters?${new URLSearchParams({ edit: hit.index })}`
+  : hit.kind === "encounters" || hit.kind === "sessions" ? `/campaign/${hit.campaign}/${hit.kind}/${hit.index}` // from an addon's page
   : hit.kind === RULE_SECTIONS ? sectionAddress(hit.pack, hit.chapterIndex ?? "", hit.index, base)
   : entryAddress(hit.kind, hit.pack, hit.index, base);
 

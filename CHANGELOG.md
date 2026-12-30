@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.7.0] - 2026-12-30
+
+### Added
+
+- An addon's page under the global search can open a campaign's characters, encounters and sessions, a place in another addon (with a permission for that addon), and the search screen with a text.
+- A red dot on an addon's button in the global search says it has something new; pressing the button then shows it.
+
+### Changed
+
+- An addon's search stays on in the search bar when you go to another screen, until you switch it off. The search icon goes back to the normal search.
+
+### Fixed
+
+- Opening something from another campaign shows it in that campaign, not in the one that was open.
+
 ## [1.6.2] - 2026-12-30
 
 ### Changed

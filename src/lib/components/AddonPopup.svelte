@@ -3,11 +3,11 @@
   // (`ui.setHeight`) up to a limit (--popup-max-height, and the window's bottom). Here and not in the search bar, as each screen has its own
   // bar and a frame that moves loads again. Everything in it is the page's own.
   import { goto } from "$app/navigation";
-  import { addons } from "$lib/stores/addons.svelte";
-  import { closePopup, popup, popupId } from "$lib/stores/addonPopup.svelte";
+  import { addons, campaignScreenShown } from "$lib/stores/addons.svelte";
+  import { closePopup, popup, popupId, setBadge } from "$lib/stores/addonPopup.svelte";
   import { campaignPacksOff, campaigns, libraryHome } from "$lib/stores/campaigns.svelte";
   import { theme } from "$lib/stores/theme.svelte";
-  import { entryAddress, sectionAddress } from "$lib/views/library/catalog";
+  import { hitAddress, searchAddress } from "$lib/views/search/search";
   import AddonFrame from "./AddonFrame.svelte";
   import type { EntryPlace } from "./addonBridge";
 
@@ -48,9 +48,22 @@
     closePopup();
   }
 
-  function openEntry({ kind, pack, index, chapterIndex }: EntryPlace) {
+  /** Checked before the popup closes, so its page can say what's wrong. */
+  async function openEntry(place: EntryPlace) {
+    const { kind, pack, campaign } = place;
+    if (campaign && !campaigns.list?.campaigns.some((c) => c.id === campaign)) throw new Error("That campaign isn't active.");
+    if (kind.startsWith("addon:")) {
+      const target = addons.list.find((a) => a.id === pack);
+      const shown = target && ((campaign && campaignScreenShown(target, campaign)) || (target.library && target.libraryVisible));
+      if (!shown) throw new Error(`${target?.name ?? pack} has no screen to open this in.`);
+    }
     closePopup();
-    return goto(kind === "rule-sections" ? sectionAddress(pack, chapterIndex ?? "", index, libraryHome()) : entryAddress(kind, pack, index, libraryHome()));
+    await goto(hitAddress({ ...place, source: "", name: "", chapterName: null, detail: null }, libraryHome()));
+  }
+
+  function openSearch(text: string) {
+    closePopup();
+    return goto(searchAddress(text, campaigns.scope ?? undefined));
   }
 </script>
 
@@ -73,6 +86,8 @@
       entry={addon.search!.entry!}
       context={{ theme: theme.shown, campaign: campaigns.scope, packsOff: campaignPacksOff(), ask: popup.asked[addon.id] ?? null }}
       onopenentry={openEntry}
+      onopensearch={openSearch}
+      onbadge={() => setBadge(addon.id)}
       onclose={() => close(addon.id)}
       onheight={(px) => (heights[addon.id] = px)}
     />

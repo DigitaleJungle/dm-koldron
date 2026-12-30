@@ -24,9 +24,11 @@
   const key = (hit: SearchHit) => `${hit.kind}/${hit.pack}/${hit.index}`;
 
   let query = $state(page.url.searchParams.get("q") ?? "");
-  // Back (or Forward) can land on another search while this screen stays: take its text again.
+  // Back (or Forward), or an addon's `ui.openSearch`, can land on another search while this screen stays: take its text
+  // again. Not after typing, which may be further by then.
+  let refining = 0;
   afterNavigate(({ type }) => {
-    if (type === "popstate") query = page.url.searchParams.get("q") ?? "";
+    if (type === "popstate" || !refining) query = page.url.searchParams.get("q") ?? "";
   });
 
   // ?campaign=: only that campaign's characters (and the packs); Search everything drops it.
@@ -95,7 +97,10 @@
     for (const [name, value] of Object.entries(changes)) value ? params.set(name, value) : params.delete(name);
     return `/search?${params}`;
   }
-  const refine = (changes: Record<string, string | null>) => gotoReplacing(address(changes), { keepFocus: true, noScroll: true });
+  const refine = (changes: Record<string, string | null>) => {
+    refining++;
+    return gotoReplacing(address(changes), { keepFocus: true, noScroll: true }).finally(() => refining--);
+  };
 </script>
 
 <svelte:head><title>{t.title}</title></svelte:head>

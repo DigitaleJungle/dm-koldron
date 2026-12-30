@@ -61,8 +61,10 @@ export function isCall(data: unknown): data is AddonCall {
   return d?.koldron === 1 && typeof d.id === "number" && typeof d.call === "string" && (d.args === undefined || Array.isArray(d.args));
 }
 
-/** Where a pack entry is, as `search.query` gives it; a rule section has its chapter. */
-export type EntryPlace = { kind: string; pack: string; index: string; chapterIndex: string | null };
+/** What `ui.openEntry` opens: a pack entry, as `search.query` gives it (a rule section has its chapter); a campaign's
+ * character, encounter or session (`index` its id); or an addon's place (`kind` `addon:<id>`, `pack` its id): its campaign
+ * screen in `campaign`, else its Library tab, at `state`. */
+export type EntryPlace = { kind: string; pack: string; index: string; chapterIndex: string | null; campaign: string | null; state: string | null };
 
 /** What the frame around the addon does for it. */
 export type FrameHost = {
@@ -91,8 +93,12 @@ export type FrameHost = {
   openCampaignScreen: (campaign: string, state: string | null) => Promise<void>;
   /** The campaign the DM is working in, which `campaign.read` reads with less; null outside any. */
   openCampaign: () => string | null;
-  /** `ui.openEntry`: opens a result of `search.query` in the Library. Only its `search` page's host can; others throw. */
+  /** `ui.openEntry`: opens an entry, a campaign's item or an addon's place. Only its `search` page's host can; others throw. */
   openEntry: (entry: EntryPlace) => Promise<void>;
+  /** `ui.openSearch`: opens the search screen with this text. Only its `search` page's host can; others throw. */
+  openSearch: (text: string) => Promise<void>;
+  /** `ui.setBadge`: a dot on the addon's button in the global search until its popup shows. Only that page's host can; others throw. */
+  setBadge: () => void;
   /** `world.setPicture`: stores a picture for the NPC or location open in the editor. Only its `world` page's host can;
    *  others throw. */
   worldPicture: (campaign: string, kind: string, id: string, slot: string, bytes: Uint8Array) => Promise<void>;
@@ -119,6 +125,14 @@ const MAX_PROGRESS_TEXT = 100;
 const latestProgress = new Map<string, number>();
 /** The longest state `ui.navigate` keeps in the address. */
 const MAX_STATE = 2000;
+function checkState(call: string, state: unknown): asserts state is string | null {
+  if (state !== null && typeof state !== "string") throw new Error(`${call} needs a string or null as the state.`);
+  if (state !== null && state.length > MAX_STATE) throw new Error(`${call} takes a state of at most ${MAX_STATE} characters.`);
+}
+/** An id as the app makes them (it goes into the address). */
+const isId = (v: unknown): v is string => typeof v === "string" && /^[a-z0-9-]{1,100}$/.test(v);
+const CAMPAIGN_KINDS = ["characters", "encounters", "sessions"];
+const ADDON_KIND = "addon:";
 /** The largest body `net.fetch` sends (as Rust's MAX_SEND), and the largest request or answer between addons. */
 const MAX_SEND = 50 * 1024 * 1024;
 
@@ -256,10 +270,32 @@ export async function answer(addon: string, call: string, args: unknown[], host:
       return addonReadCampaign(addon, campaign, what, campaign === host.openCampaign());
     }
     case "ui.openEntry": {
-      const { kind, pack, index, chapterIndex = null } = (args[0] ?? {}) as Record<string, unknown>;
+      const { kind, pack, index, chapterIndex = null, campaign = null, state = null } = (args[0] ?? {}) as Record<string, unknown>;
+      if (typeof kind === "string" && kind.startsWith(ADDON_KIND)) {
+        if (campaign !== null && !isId(campaign)) throw new Error("ui.openEntry needs a campaign id or null.");
+        checkState("ui.openEntry", state);
+        const target = kind.slice(ADDON_KIND.length);
+        await addonCheckRequest(addon, target); // only an addon it may talk to: the state is a message to it
+        await host.openEntry({ kind, pack: target, index: "", chapterIndex: null, campaign, state });
+        return null;
+      }
+      if (typeof kind === "string" && CAMPAIGN_KINDS.includes(kind)) {
+        if (!isId(campaign) || !isId(index)) throw new Error("ui.openEntry needs a campaign id, and the item's id as its index.");
+        await host.openEntry({ kind, pack: "", index, chapterIndex: null, campaign, state: null });
+        return null;
+      }
       const text = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 200;
       if (!text(kind) || !text(pack) || !text(index) || !(chapterIndex === null || text(chapterIndex))) throw new Error("ui.openEntry needs a result of search.query.");
-      await host.openEntry({ kind, pack, index, chapterIndex });
+      await host.openEntry({ kind, pack, index, chapterIndex, campaign: null, state: null });
+      return null;
+    }
+    case "ui.setBadge":
+      host.setBadge();
+      return null;
+    case "ui.openSearch": {
+      const text = args[0];
+      if (typeof text !== "string" || !text.trim() || text.length > MAX_STATE) throw new Error(`ui.openSearch needs a text of 1–${MAX_STATE} characters.`);
+      await host.openSearch(text);
       return null;
     }
     case "secrets.get":
@@ -364,15 +400,13 @@ export async function answer(addon: string, call: string, args: unknown[], host:
     }
     case "ui.navigate": {
       const state = args[0] ?? null;
-      if (state !== null && typeof state !== "string") throw new Error("ui.navigate needs a string or null.");
-      if (state !== null && state.length > MAX_STATE) throw new Error(`ui.navigate takes at most ${MAX_STATE} characters.`);
+      checkState("ui.navigate", state);
       await host.navigate(state, args[1] === true);
       return null;
     }
     case "ui.openLibrary": {
       const state = args[0] ?? null;
-      if (state !== null && typeof state !== "string") throw new Error("ui.openLibrary needs a string or null.");
-      if (state !== null && state.length > MAX_STATE) throw new Error(`ui.openLibrary takes at most ${MAX_STATE} characters.`);
+      checkState("ui.openLibrary", state);
       await host.openLibrary(state);
       return null;
     }
@@ -383,10 +417,8 @@ export async function answer(addon: string, call: string, args: unknown[], host:
     }
     case "ui.openCampaignScreen": {
       const [campaign, state = null] = args;
-      // A campaign id as the app makes them (it goes into the address).
-      if (typeof campaign !== "string" || !/^[a-z0-9-]{1,100}$/.test(campaign)) throw new Error("ui.openCampaignScreen needs a campaign id.");
-      if (state !== null && typeof state !== "string") throw new Error("ui.openCampaignScreen needs a string or null as its state.");
-      if (state !== null && state.length > MAX_STATE) throw new Error(`ui.openCampaignScreen takes at most ${MAX_STATE} characters.`);
+      if (!isId(campaign)) throw new Error("ui.openCampaignScreen needs a campaign id.");
+      checkState("ui.openCampaignScreen", state);
       await host.openCampaignScreen(campaign, state);
       return null;
     }

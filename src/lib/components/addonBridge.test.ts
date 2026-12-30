@@ -39,7 +39,7 @@ import { registerBackground } from "$lib/stores/addonRequests";
 import { addonAuthSignIn, addonCheckRequest, addonFetch, addonHomebrewDraft, addonHomebrewPicture, addonPutImages, addonReadOpened, addonOpenExternal, addonSetCampaignVisible, addonPutFile, addonSecretSet, addonQuerySearch, addonReadCampaign, addonReadEntry, addonSetSearch, addonSetCharacterPicture, addonSetLibraryVisible, addonStorageSet } from "$lib/api/addons";
 import { answer, isCall } from "./addonBridge";
 
-const host = () => ({ hidden: false, campaignVisible: vi.fn(), setHeight: vi.fn(), packsChanged: vi.fn(), packProgress: vi.fn(), charactersChanged: vi.fn(), theme: () => "dark", close: vi.fn(), notify: vi.fn(), navigate: vi.fn(async () => {}), libraryVisible: vi.fn(), sidebarButton: vi.fn(), unsaved: vi.fn(), settingsDone: vi.fn(), openLibrary: vi.fn(async () => {}), openCampaignScreen: vi.fn(async () => {}), openHomebrewBeside: vi.fn(), homebrewBeside: vi.fn((): { book: string; kind: string } | null => null), fillHomebrew: vi.fn(), worldPicture: vi.fn(async () => {}), openCampaign: () => "strahd", openEntry: vi.fn(async () => {}) });
+const host = () => ({ hidden: false, campaignVisible: vi.fn(), setHeight: vi.fn(), packsChanged: vi.fn(), packProgress: vi.fn(), charactersChanged: vi.fn(), theme: () => "dark", close: vi.fn(), notify: vi.fn(), navigate: vi.fn(async () => {}), libraryVisible: vi.fn(), sidebarButton: vi.fn(), unsaved: vi.fn(), settingsDone: vi.fn(), openLibrary: vi.fn(async () => {}), openCampaignScreen: vi.fn(async () => {}), openHomebrewBeside: vi.fn(), homebrewBeside: vi.fn((): { book: string; kind: string } | null => null), fillHomebrew: vi.fn(), worldPicture: vi.fn(async () => {}), openCampaign: () => "strahd", openEntry: vi.fn(async () => {}), openSearch: vi.fn(async () => {}), setBadge: vi.fn() });
 
 describe("addon bridge", () => {
   beforeEach(() => vi.clearAllMocks());
@@ -79,8 +79,35 @@ describe("addon bridge", () => {
     await answer("ai", "campaign.read", ["other", "world"], h);
     expect(addonReadCampaign).toHaveBeenLastCalledWith("ai", "other", "world", false);
     await answer("ai", "ui.openEntry", [{ kind: "monsters", pack: "srd", index: "ghast", chapterIndex: null, name: "Ghast" }], h);
-    expect(h.openEntry).toHaveBeenLastCalledWith({ kind: "monsters", pack: "srd", index: "ghast", chapterIndex: null });
+    expect(h.openEntry).toHaveBeenLastCalledWith({ kind: "monsters", pack: "srd", index: "ghast", chapterIndex: null, campaign: null, state: null });
     for (const bad of [null, {}, { kind: "monsters", pack: "srd", index: 3 }]) await expect(answer("ai", "ui.openEntry", [bad], h)).rejects.toThrow("search.query");
+  });
+
+  it("opens the search screen with a text", async () => {
+    const h = host();
+    await answer("ai", "ui.openSearch", ["swamp undead"], h);
+    expect(h.openSearch).toHaveBeenCalledWith("swamp undead");
+    for (const bad of [null, " ", 5, "x".repeat(2001)]) await expect(answer("ai", "ui.openSearch", [bad], h)).rejects.toThrow("characters");
+  });
+
+  it("opens a campaign's items, and places of the addons it may talk to", async () => {
+    const h = host();
+    await answer("ai", "ui.openEntry", [{ kind: "sessions", campaign: "strahd", index: "s-1" }], h);
+    expect(h.openEntry).toHaveBeenLastCalledWith({ kind: "sessions", pack: "", index: "s-1", chapterIndex: null, campaign: "strahd", state: null });
+    await answer("ai", "ui.openEntry", [{ kind: "addon:shelf", state: "page=3" }], h);
+    expect(addonCheckRequest).toHaveBeenLastCalledWith("ai", "shelf");
+    expect(h.openEntry).toHaveBeenLastCalledWith({ kind: "addon:shelf", pack: "shelf", index: "", chapterIndex: null, campaign: null, state: "page=3" });
+    h.openEntry.mockClear();
+    const bad = [
+      { kind: "sessions", campaign: "strahd", index: "../settings" },
+      { kind: "characters", index: "mira" },
+      { kind: "addon:gone", state: null },
+      { kind: "addon:shelf", campaign: "../x", state: null },
+      { kind: "addon:shelf", state: 5 },
+      { kind: "addon:shelf", state: "x".repeat(2001) },
+    ];
+    for (const place of bad) await expect(answer("ai", "ui.openEntry", [place], h)).rejects.toThrow();
+    expect(h.openEntry).not.toHaveBeenCalled();
   });
 
   it("shows a pack's progress only once Rust allows it, with short texts and a fraction from 0 to 1", async () => {

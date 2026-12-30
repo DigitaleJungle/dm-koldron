@@ -20,6 +20,7 @@ let saved: RunState | null;
 beforeEach(async () => {
   saved = null;
   HTMLDialogElement.prototype.showModal ??= () => {}; // not in jsdom
+  HTMLDialogElement.prototype.close ??= () => {};
   Element.prototype.scrollIntoView ??= () => {}; // nor this
   campaigns.current = { id: "c", name: "Test", createdAt: 0, lastOpenedAt: 0 };
   const answers: Record<string, unknown> = {
@@ -80,4 +81,21 @@ it("tells addons when the turn moves, not when it can't", () => {
   expect(addons.turns).toBe(before + 2);
   click(".turn-bar .actions button"); // nothing before the first turn
   expect(addons.turns).toBe(before + 2);
+});
+
+it("doesn't write 0 HP to a character whose sheet has none", async () => {
+  unmount(component);
+  const sheet = (id: string, hp: number | null) => ({ id, name: id, player: "", onHome: true, classes: [], maxHp: hp, currentHp: hp, tempHp: null });
+  const before = invoke.getMockImplementation()!;
+  const written: Record<string, number | null> = {};
+  invoke.mockImplementation(async (command: string, args: { character: { id: string; currentHp: number | null } }) => {
+    if (command === "list_characters") return { characters: [sheet("empty", null), sheet("full", 9)], unreadable: [] };
+    if (command === "get_run") return { round: 1, turn: 0, combatants: [["empty", 0], ["full", 4]].map(([id, hp]) => ({ ...blank, id, kind: "character", character: id, group: "", name: id, hp, maxHp: id === "full" ? 9 : 0 })), log: [], savedAt: 1 };
+    if (command === "save_character") return (written[args.character.id] = args.character.currentHp), args.character;
+    return before(command, args as never);
+  });
+  component = mount(Run, { target: document.body, props: { id: "e" } });
+  await vi.waitFor(() => expect(document.querySelector(".order .row")).not.toBeNull());
+  click('[aria-labelledby="end-title"] .btn-primary');
+  await vi.waitFor(() => expect(written).toEqual({ empty: null, full: 4 }));
 });

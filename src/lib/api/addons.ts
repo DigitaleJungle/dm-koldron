@@ -38,13 +38,12 @@ export type AddonSummary = {
   world: { label: string; icon: string; entry: string } | null;
   worldIconSvg: string | null;
   /** A button in the app's search fields named `label` with the icon `icon` (a Tabler name, or an .svg file in the addon
-   * folder: its text is `searchIconSvg`), which asks the addon; `class` is on the field while the button is on. */
-  search: { label: string; icon: string; class: string | null } | null;
+   * folder: its text is `searchIconSvg`), which asks the addon; `class` is on the field while the button is on.
+   * `entry`: the page in the popup under the global search, which gets the text typed there. */
+  search: { label: string; icon: string; class: string | null; entry: string | null } | null;
   searchIconSvg: string | null;
   /** Whether it also shows in a campaign's own lists (`search:campaign`). */
   searchCampaign: boolean;
-  /** A panel at the window's right side, over any screen, opened by a button named `label` with the Tabler icon `icon`. */
-  panel: { label: string; icon: string; entry: string } | null;
   /** Buttons named `label` with the Tabler icon `icon`, in the header of a campaign's `screen`; its background page answers. */
   header: { id: string; label: string; icon: string; screen: "home" | "characters" | "encounters" | "sessions" }[];
   /** Its CSS for the app's own window (`applyAddonStyles`). */
@@ -326,9 +325,10 @@ export function addonReadEntry(addon: string, kind: string, pack: string, index:
   return invoke("addon_read_entry", { addon, kind, pack, index });
 }
 
-/** What a campaign holds (`characters`, `encounters`, `sessions` or `world`), without its pictures. */
-export function addonReadCampaign(addon: string, campaign: string, what: string): Promise<unknown> {
-  return invoke("addon_read_campaign", { addon, campaign, what });
+/** What a campaign holds (`characters`, `encounters`, `sessions` or `world`), without its pictures. `open`: it's the one
+ *  the DM works in; another one needs the permission `campaigns:content`. */
+export function addonReadCampaign(addon: string, campaign: string, what: string, open: boolean): Promise<unknown> {
+  return invoke("addon_read_campaign", { addon, campaign, what, open });
 }
 
 export function addonSecretGet(addon: string, name: string): Promise<string | null> {

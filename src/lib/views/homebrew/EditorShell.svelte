@@ -131,7 +131,8 @@
   </header>
 
   <div class="layout">
-    <div class="cards">
+    <!-- Not while saving: what's typed then would count as saved. -->
+    <div class="cards" inert={saving}>
       {@render children()}
       {#if deleter && !nav}<div class="delete">{@render deleter()}</div>{/if}
     </div>

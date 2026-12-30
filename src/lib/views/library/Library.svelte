@@ -9,7 +9,7 @@
   import AddonFrame from "$lib/components/AddonFrame.svelte";
   import { addons, loadAddons } from "$lib/stores/addons.svelte";
   import { libraryTabList, libraryTabs, loadLibraryTabs } from "$lib/stores/libraryTabs.svelte";
-  import SettingsDialog, { settingsClosed, type SectionId } from "$lib/components/SettingsDialog.svelte";
+  import SettingsDialog, { settingsClosed, settingsOpen as anySettingsOpen, type SectionId } from "$lib/components/SettingsDialog.svelte";
   import { libraryHome } from "$lib/stores/campaigns.svelte";
   import { strings } from "$lib/strings";
   import "$lib/styles/prose.css";
@@ -154,7 +154,7 @@
          panel there may save, and this page must not save its older copy over it; closing Settings loads it fresh. -->
     {#key addonTab.id}
       <div class="addon-tab">
-        <div class="addon-page">{#if !settingsOpen}<AddonFrame addon={addonTab} entry={addonTab.library!.entry} context={addonContext} onnavigate={addonNavigate} onsidebarbutton={sidebarTab ? (shown) => (sidebarButton = shown) : undefined} besideHomebrew />{/if}</div>
+        <div class="addon-page">{#if anySettingsOpen.count === 0}<AddonFrame addon={addonTab} entry={addonTab.library!.entry} context={addonContext} onnavigate={addonNavigate} onsidebarbutton={sidebarTab ? (shown) => (sidebarButton = shown) : undefined} besideHomebrew />{/if}</div>
         {#if besideOpen}
           {#key besideOpen.key}<HomebrewBeside open={besideOpen} />{/key}
         {/if}

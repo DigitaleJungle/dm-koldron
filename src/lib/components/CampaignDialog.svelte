@@ -63,11 +63,6 @@
     dialog?.showModal();
   });
 
-  // The list may load after opening: take the name then.
-  $effect(() => {
-    if (campaign && !nameDraft && !nameDirty) nameDraft = campaign.name;
-  });
-
   const togglePack = (id: string, on: boolean) => (offDraft = on ? offDraft.filter((x) => x !== id) : [...offDraft, id]);
 
   async function save(): Promise<boolean> {

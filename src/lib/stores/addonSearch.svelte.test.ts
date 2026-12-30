@@ -13,7 +13,7 @@ const found = (s: AddonSearch, text: string) => [...(s.ids(text) ?? ["none"])];
 beforeEach(() => {
   asks = [];
   field = `field ${Math.random()}`; // answers are kept per field while the app is open
-  addons.list = [{ id: "ai", name: "AI", search: { label: "Ask", icon: "x", class: null }, searchCampaign: true } as AddonSummary];
+  addons.list = [{ id: "ai", name: "AI", search: { label: "Ask", icon: "x", class: null, entry: null }, searchCampaign: true } as AddonSummary];
   setSearchVisible("ai", true);
   registerBackground("ai", (e) => asks.push(e as (typeof asks)[number]));
 });
@@ -30,10 +30,10 @@ describe("AddonSearch", () => {
     expect(s.on).toBe(false);
   });
 
-  it("shows its button in the global search only for an addon with a side panel to ask in", () => {
-    const s = new AddonSearch(() => field, () => ({ panel: true }));
+  it("shows its button in the global search only for an addon with a page to ask in", () => {
+    const s = new AddonSearch(() => field, () => ({ popup: true }));
     expect(s.addon).toBeUndefined();
-    addons.list = [{ ...addons.list[0], panel: { label: "Chat", icon: "x", entry: "x.html" } }];
+    addons.list = [{ ...addons.list[0], search: { label: "Ask", icon: "x", class: null, entry: "x.html" } }];
     expect(s.addon?.id).toBe("ai");
   });
 

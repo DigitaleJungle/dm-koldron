@@ -70,15 +70,15 @@ describe("addon bridge", () => {
     expect(await answer("ai", "search.setVisible", [true], h)).toBeNull();
   });
 
-  it("reads and opens entries, and reads only the campaign that's open", async () => {
+  it("reads and opens entries, and says whether the campaign it reads is the open one", async () => {
     const h = host();
     await answer("ai", "packs.readEntry", ["monsters", "srd", "ghast"], h);
     expect(addonReadEntry).toHaveBeenLastCalledWith("ai", "monsters", "srd", "ghast");
     await expect(answer("ai", "packs.readEntry", ["monsters", "srd"], h)).rejects.toThrow("index");
     await answer("ai", "campaign.read", ["strahd", "world"], h);
-    expect(addonReadCampaign).toHaveBeenLastCalledWith("ai", "strahd", "world");
-    await expect(answer("ai", "campaign.read", ["other", "world"], h)).rejects.toThrow("open");
-    expect(addonReadCampaign).toHaveBeenCalledTimes(1);
+    expect(addonReadCampaign).toHaveBeenLastCalledWith("ai", "strahd", "world", true);
+    await answer("ai", "campaign.read", ["other", "world"], h);
+    expect(addonReadCampaign).toHaveBeenLastCalledWith("ai", "other", "world", false);
     await answer("ai", "ui.openEntry", [{ kind: "monsters", pack: "srd", index: "ghast", chapterIndex: null, name: "Ghast" }], h);
     expect(h.openEntry).toHaveBeenLastCalledWith({ kind: "monsters", pack: "srd", index: "ghast", chapterIndex: null });
     for (const bad of [null, {}, { kind: "monsters", pack: "srd", index: 3 }]) await expect(answer("ai", "ui.openEntry", [bad], h)).rejects.toThrow("search.query");

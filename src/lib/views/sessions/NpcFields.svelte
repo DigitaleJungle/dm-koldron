@@ -354,7 +354,7 @@
       </section>
     {/if}
     {#if addon}
-      <AddonTab {addon} kind="npc" entry={npc} onpicture={(_, stored) => void (npc.portrait = stored.picture)} />
+      <AddonTab {addon} kind="npc" entry={npc} onpicture={(target, _, stored) => void (target.portrait = stored.picture)} />
     {:else}
       <!-- Keyed: a rich text field fills itself once, so another NPC or tab needs fresh ones. -->
       {#key `${npc.id}-${current}`}

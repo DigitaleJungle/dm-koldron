@@ -17,7 +17,7 @@
     current.startsWith(PREFIX) ? addons.list.find((a) => a.id === current.slice(PREFIX.length) && a.world) : undefined;
 </script>
 
-<script lang="ts">
+<script lang="ts" generics="T extends { id: string; name: string }">
   // An addon's `world` page in an NPC's or location's editor, filling the tab's panel; it hears which entry it's on, and
   // can store a picture for that entry only (`world.setPicture`), which `onpicture` puts in the editor.
   import { goto } from "$app/navigation";
@@ -34,16 +34,17 @@
   }: {
     addon: AddonSummary;
     kind: "npc" | "location";
-    entry: { id: string; name: string };
-    /** A picture the addon stored for the entry: `slot` as it asked, `name` the file name (for a location's images). */
-    onpicture: (slot: string, stored: { name: string; picture: Picture }) => Promise<void> | void;
+    entry: T;
+    /** A picture the addon stored for `entry` (the one open when it asked): `slot` as it asked, `name` the file name (for a location's images). */
+    onpicture: (entry: T, slot: string, stored: { name: string; picture: Picture }) => Promise<void> | void;
   } = $props();
   const campaign = campaigns.current!.id;
 
   async function setPicture(c: string, k: string, id: string, slot: string, bytes: Uint8Array) {
     if (c !== campaign || k !== kind || id !== entry.id) throw new Error("world.setPicture works only for the NPC or location open.");
+    const target = entry; // another entry may be open once it's stored
     // Tracked as the editor's own Add image is: leaving waits until the picture is in the draft.
-    await trackStoring(addonSetWorldPicture(addon.id, c, k, id, slot, bytes).then((stored) => onpicture(slot, stored)));
+    await trackStoring(addonSetWorldPicture(addon.id, c, k, id, slot, bytes).then((stored) => onpicture(target, slot, stored)));
   }
 </script>
 

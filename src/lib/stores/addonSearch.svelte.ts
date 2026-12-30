@@ -17,8 +17,8 @@ export function setSearchVisible(addon: string, shown: boolean) {
 }
 
 /** What a field searches: kinds of pack content, a list of a campaign's own things, or everything (the global search,
- *  whose text goes to the addon's side panel instead: `askPanel`). */
-export type AskScope = { kinds: string[] } | { items: () => AskItem[] } | { panel: true };
+ *  whose text goes to the addon's page in a popup instead: `askPopup`). */
+export type AskScope = { kinds: string[] } | { items: () => AskItem[] } | { popup: true };
 
 type Answer = { field: string; question: string; hits: SearchHit[]; ids: Set<string> };
 
@@ -42,7 +42,11 @@ export class AddonSearch {
   // shortcut: one addon's button at a time, the first that shows it; a second searching addon needs a choice.
   get addon(): AddonSummary | undefined {
     const scope = this.scope();
-    return addons.list.find((a) => a.search && visible[a.id] && (!("items" in scope) || a.searchCampaign) && (!("panel" in scope) || a.panel));
+    return addons.list.find((a) => a.search && visible[a.id] && (!("items" in scope) || a.searchCampaign) && (!("popup" in scope) || a.search.entry));
+  }
+
+  get popup(): boolean {
+    return "popup" in this.scope();
   }
 
   get on(): boolean {
@@ -98,7 +102,7 @@ export class AddonSearch {
 
   async ask(text: string): Promise<void> {
     const [addon, scope, field, question] = [this.addon, this.scope(), this.field(), text.trim()];
-    if (!addon || !question || "panel" in scope) return;
+    if (!addon || !question || "popup" in scope) return;
     const mine = ++this.#asked;
     [this.running, this.error, this.#asking] = [true, null, `${field}/${question}`];
     try {

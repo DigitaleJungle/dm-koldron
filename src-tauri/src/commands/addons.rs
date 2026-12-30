@@ -14,7 +14,7 @@ use crate::commands::sessions;
 use crate::commands::world;
 use crate::commands::packs::{capped, disabled, enabled, installed_dir, loaded, lock_pack_change, reload, remove_installed, summaries, PackSummary};
 use crate::packs::{self, safe_path, Invalid, NewPack};
-use crate::storage::{blocking, check_id, data_dir, write_atomic, write_atomic_bytes, StorageError};
+use crate::storage::{blocking, check_id, data_dir, lock_update, write_atomic, write_atomic_bytes, StorageError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -78,6 +78,7 @@ pub(crate) fn read_list(path: &Path) -> Result<Vec<String>, StorageError> {
 
 /// Adds `item` to the list in `path` (`keep`) or takes it out. A list that can't be read is never saved over.
 pub(crate) fn edit_list(path: &Path, item: &str, keep: bool) -> Result<(), StorageError> {
+    let _guard = lock_update();
     let mut items = read_list(path)?;
     if items.iter().any(|i| i == item) == keep {
         return Ok(());
@@ -139,7 +140,6 @@ pub struct AddonSummary {
     pub search_icon_svg: Option<String>,
     /// Whether that button also shows in a campaign's own lists, whose texts its addon then gets (`search:campaign`).
     pub search_campaign: bool,
-    pub panel: Option<crate::addons::SidePanel>,
     pub header: Vec<crate::addons::HeaderButton>,
     /// The text of its `style` file.
     pub style_css: Option<String>,
@@ -181,7 +181,6 @@ fn summary(addon: &Addon, data: &Path) -> AddonSummary {
         search_icon_svg: m.search.as_ref().and_then(|s| crate::addons::svg_icon(&addon.folder, &s.icon)),
         search: m.search.clone(),
         search_campaign: addon.allows("search:campaign"),
-        panel: m.panel.clone(),
         header: m.header.clone(),
         style_css: m.style.as_ref().and_then(|s| crate::addons::style_css(&addon.folder, s)),
         campaign_visibility: campaign_visibility(data, &m.id),
@@ -225,7 +224,6 @@ fn summaries_of(on_disk: &Loaded, running: &[Addon], data: &Path) -> Vec<AddonSu
         search: None,
         search_icon_svg: None,
         search_campaign: false,
-        panel: None,
         header: Vec::new(),
         style_css: None,
         campaign_visibility: BTreeMap::new(),
@@ -743,11 +741,16 @@ fn read_campaign(dir: &Path, what: &str) -> Result<Value, StorageError> {
     Ok(value)
 }
 
-/// `campaign.read`
+/// The permission to read a campaign: the one the DM works in (`open`), or any other.
+fn campaign_permission(open: bool) -> &'static str {
+    if open { "campaign:read" } else { "campaigns:content" }
+}
+
+/// `campaign.read`. `open`: the window says it's the campaign the DM works in; the addon's page can't say so itself.
 #[tauri::command]
-pub async fn addon_read_campaign(app: AppHandle, addon: String, campaign: String, what: String) -> Result<Value, StorageError> {
+pub async fn addon_read_campaign(app: AppHandle, addon: String, campaign: String, what: String, open: bool) -> Result<Value, StorageError> {
     blocking(move || {
-        require(self::addon(&app, &addon)?, "campaign:read")?;
+        require(self::addon(&app, &addon)?, campaign_permission(open))?;
         read_campaign(&active_dir(&dirs(&app)?, &campaign)?, &what)
     })
     .await
@@ -858,7 +861,11 @@ fn save_settings(data: &Path, m: &Manifest, values: serde_json::Map<String, Valu
             return Err(StorageError::Invalid(format!("{} has no setting \"{id}\" that takes {value}.", m.name)));
         }
     }
-    let mut saved = saved_settings(data, &m.id).unwrap_or_default(); // a corrupt file is replaced
+    let _guard = lock_update();
+    let mut saved = match saved_settings(data, &m.id) {
+        Err(StorageError::Corrupt(_)) => serde_json::Map::new(), // replaced
+        other => other?,
+    };
     saved.extend(values);
     let file = settings_file(data, &m.id);
     fs::create_dir_all(file.parent().expect("has a folder"))?;
@@ -1304,8 +1311,10 @@ pub async fn addon_folders(app: AppHandle, addon: String) -> Result<Vec<FolderSu
 #[tauri::command]
 pub async fn addon_add_folder(app: AppHandle, addon: String) -> Result<Option<FolderSummary>, StorageError> {
     blocking(move || {
-        let (file, mut list) = granted(&app, &addon)?;
+        granted(&app, &addon)?; // may it have folders at all, before asking
         let Some(path) = picked_path(dialog(&app).blocking_pick_folder())? else { return Ok(None) };
+        let _guard = lock_update();
+        let (file, mut list) = granted(&app, &addon)?;
         if let Some(known) = list.iter().find(|g| g.path == path) {
             return Ok(Some(folder_summary(known)));
         }
@@ -1323,6 +1332,7 @@ pub async fn addon_add_folder(app: AppHandle, addon: String) -> Result<Option<Fo
 #[tauri::command]
 pub async fn addon_remove_folder(app: AppHandle, addon: String, folder: String) -> Result<(), StorageError> {
     blocking(move || {
+        let _guard = lock_update();
         let (file, mut list) = granted(&app, &addon)?;
         list.retain(|g| g.id != folder);
         save_granted(&file, &list)
@@ -2286,6 +2296,7 @@ mod tests {
             assert_eq!(read_campaign(&dir, what).unwrap(), serde_json::json!([]), "{what}");
         }
         assert!(read_campaign(&dir, "secrets").is_err());
+        assert_eq!([campaign_permission(true), campaign_permission(false)], ["campaign:read", "campaigns:content"]);
     }
 
     #[test]
@@ -2737,6 +2748,18 @@ mod tests {
         assert!(!row("broken").errors.is_empty());
         assert_eq!(got("removed"), (true, Some("1.0"), true));
         assert_eq!(rows.len(), 5);
+    }
+
+    #[test]
+    fn names_added_at_the_same_time_are_all_kept() {
+        let list = temp_dir("lists-parallel").join("list.json");
+        std::thread::scope(|s| {
+            for n in 0..8 {
+                let list = &list;
+                s.spawn(move || edit_list(list, &n.to_string(), true).unwrap());
+            }
+        });
+        assert_eq!(read_list(&list).unwrap().len(), 8);
     }
 
     #[test]

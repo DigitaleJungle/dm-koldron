@@ -507,7 +507,6 @@ pub async fn save_encounter(app: AppHandle, campaign: String, encounter: Encount
     blocking(move || save(&active_dir(&dirs(&app)?, &campaign)?, encounter, now_ms())).await
 }
 
-/// `path`: the picture the DM chose, or none to remove the map.
 #[tauri::command]
 pub async fn delete_encounter(app: AppHandle, campaign: String, id: String) -> Result<(), StorageError> {
     // Migrated first (outside delete's lock, as migrate takes it too): older sessions still hold their own
@@ -515,6 +514,7 @@ pub async fn delete_encounter(app: AppHandle, campaign: String, id: String) -> R
     blocking(move || delete(&sessions::migrated(&app, &campaign)?, &id)).await
 }
 
+/// `path`: the picture the DM chose, or none to remove the map.
 #[tauri::command]
 pub async fn set_encounter_map(app: AppHandle, campaign: String, id: String, path: Option<String>) -> Result<Option<Picture>, StorageError> {
     blocking(move || set_map(&active_dir(&dirs(&app)?, &campaign)?, &id, path.as_deref().map(Path::new))).await

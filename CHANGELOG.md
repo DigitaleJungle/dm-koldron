@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.6.1] - 2026-12-30
+
+### Added
+
+- Addons can read all your campaigns, not only the open one, with a permission of its own that's shown when you install them.
+
+### Changed
+
+- An addon's search in the global search bar now opens its page in a popup under the bar. This replaces addons' side panel and its button.
+
+### Fixed
+
+- A picture added to a location or NPC no longer lands on another one opened while it was being stored.
+- Text typed while a new encounter or a homebrew form is saving is no longer lost.
+- Ending an encounter no longer sets a character without any HP filled in to 0 HP.
+- Back returns to a running session when you leave it right after a change.
+- Addon settings, secrets and folders are kept when several are saved at once or a file can't be read for a moment.
+- An addon's Library page closes while Settings is open, however Settings was opened.
+- Search finds an addon's entries in a campaign that leaves out a content pack with the same id.
+
 ## [1.6.0] - 2026-12-30
 
 ### Added

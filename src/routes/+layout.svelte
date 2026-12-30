@@ -7,7 +7,7 @@
   import type { Snippet } from "svelte";
   import { onMount } from "svelte";
   import AddonBackground from "$lib/components/AddonBackground.svelte";
-  import AddonSidePanel from "$lib/components/AddonSidePanel.svelte";
+  import AddonPopup from "$lib/components/AddonPopup.svelte";
   import CampaignDialog from "$lib/components/CampaignDialog.svelte";
   import Notification from "$lib/components/Notification.svelte";
   import SettingsDialog, { settingsOpen } from "$lib/components/SettingsDialog.svelte";
@@ -49,7 +49,7 @@
 />
 
 {@render children()}
-<AddonSidePanel />
+<AddonPopup />
 <Notification />
 <SettingsDialog bind:open={aboutOpen} section="about" />
 <CampaignDialog />

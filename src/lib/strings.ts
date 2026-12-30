@@ -1256,6 +1256,7 @@ export const strings = {
         "search:campaign": "Read a campaign's characters, encounters, locations and NPCs when you ask it something in their search fields",
         "campaign:read": "Read the open campaign: its characters, encounters, sessions, locations and NPCs, secrets included",
         "campaigns:read": "See the names of your campaigns",
+        "campaigns:content": "Read all your campaigns, also when none is open, secrets included",
         homebrew: "Fill in homebrew forms for you to save",
         "world:write": "Add pictures to NPCs and locations",
         auth: "Sign you in to other services in your browser",

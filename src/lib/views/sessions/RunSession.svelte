@@ -4,7 +4,7 @@
   // NPCs and Locations, each opening to every one the session's scenes link, and the current scene's encounters below it), the current scene (tabs: Info with its checklist, Location, NPCs) and
   // Across session each scroll inside. Opening it starts the session (once; a Played one runs again only from Session
   // prep's Run session); every change is saved at once, so a crash loses nothing. End session opens the Summary popup.
-  import { beforeNavigate } from "$app/navigation";
+  import { beforeNavigate, goto } from "$app/navigation";
   import { tick } from "svelte";
   import { page } from "$app/state";
   import { pictureSrc } from "$lib/api/campaigns";
@@ -22,7 +22,7 @@
   import "$lib/styles/prose.css";
   import { campaigns, libraryHome } from "$lib/stores/campaigns.svelte";
   import { showHeaderAction, showHeaderBack, showHeaderLead } from "$lib/stores/header.svelte";
-  import { canGoBack, gotoReplacing, keepScroll } from "$lib/stores/history.svelte";
+  import { canGoBack, gotoReplacing, isReplacing, keepScroll } from "$lib/stores/history.svelte";
   import { strings } from "$lib/strings";
   import { BAND_ICONS, encounterCard, ratingText } from "$lib/views/encounters/card";
   import SideTabs from "$lib/components/SideTabs.svelte";
@@ -219,13 +219,14 @@
   // Leaving saves first; when that fails, leaving again goes anyway (the error says what wasn't saved).
   beforeNavigate((navigation) => {
     if (leaveAnyway || !changed || !navigation.to || navigation.type === "leave") return;
+    const replace = isReplacing();
     navigation.cancel();
     const to = navigation.to.url.href;
     void save().then((ok) => {
       leaveAnyway = true;
       if (!ok) return;
       if (navigation.type === "popstate") history.go(navigation.delta ?? -1);
-      else void gotoReplacing(to);
+      else void (replace ? gotoReplacing : goto)(to);
     });
   });
 

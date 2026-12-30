@@ -152,8 +152,8 @@
         baseline = snapshot();
       } else baseline = sent; // typed on while it saved: those changes are still unsaved
       notify(switching ? (saved.status === "ready" ? t.nowReady : t.nowDraft)(saved.name) : t.saved(saved.name));
-      // A new encounter gets its own address; nothing is unsaved, so leaving this one doesn't ask.
-      if (!id) {
+      // A new encounter gets its own address once nothing is unsaved, so leaving this one doesn't ask.
+      if (!id && !changed) {
         leaving = true;
         await gotoReplacing(`${base}/${saved.id}`);
       }

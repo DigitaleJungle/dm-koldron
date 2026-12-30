@@ -55,7 +55,7 @@
     onopencampaignscreen?: (campaign: string, state: string | null) => Promise<void>;
     /** Only the world page: `world.setPicture` stores a picture for the NPC or location open. */
     onworldpicture?: (campaign: string, kind: string, id: string, slot: string, bytes: Uint8Array) => Promise<void>;
-    /** Only the side panel page: `ui.openEntry` opens a pack entry in the Library. */
+    /** Only the global search's popup page: `ui.openEntry` opens a pack entry in the Library. */
     onopenentry?: (entry: EntryPlace) => Promise<void>;
     /** Hears the height the page asks for (`ui.setHeight`). */
     onheight?: (px: number) => void;
@@ -167,7 +167,7 @@
       },
       openCampaign: () => campaigns.scope,
       openEntry: async (entry: EntryPlace) => {
-        if (!onopenentry) throw new Error("ui.openEntry works only from the addon's side panel.");
+        if (!onopenentry) throw new Error("ui.openEntry works only from the addon's search page.");
         await onopenentry(entry);
       },
       openHomebrewBeside: (kind: string, draft: Record<string, unknown>) => {

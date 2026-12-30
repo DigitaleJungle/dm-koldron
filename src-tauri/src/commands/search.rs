@@ -203,7 +203,8 @@ fn fts_query(words: &[String]) -> String {
 }
 
 /// The best matches first: names that start with the search, then by relevance with the name counting most.
-/// With a `campaign`, only that campaign's own content and what every campaign shares. Never from the packs in `off`.
+/// With a `campaign`, only that campaign's own content and what every campaign shares. Never from the packs in `off`
+/// (an addon's entries have the addon's id as `pack`, so they stay).
 pub fn search(db: &Connection, query: &str, limit: Option<u32>, campaign: Option<&str>, off: &[String]) -> Result<Vec<Hit>, StorageError> {
     let words = words(query);
     if words.is_empty() {
@@ -213,7 +214,7 @@ pub fn search(db: &Connection, query: &str, limit: Option<u32>, campaign: Option
         .prepare_cached(
             "SELECT kind, pack, source, idx, name, chapter_index, chapter_name, campaign, tags, state FROM docs
              WHERE docs MATCH ?1 AND (?4 IS NULL OR campaign IS NULL OR campaign = ?4)
-               AND pack NOT IN (SELECT value FROM json_each(?5))
+               AND (kind LIKE 'addon:%' OR pack NOT IN (SELECT value FROM json_each(?5)))
              ORDER BY lower(name) LIKE ?2 ESCAPE '\\' DESC, bm25(docs, 10.0, 3.0, 1.0), name LIMIT ?3",
         )
         .map_err(sql_error)?;
@@ -337,6 +338,7 @@ mod tests {
         let db = build(&addon_docs(vec![("shelf".into(), "Shelf".into(), entries)], &HashSet::new())).unwrap();
         let hit = search(&db, "tomb", None, Some("any-campaign"), &[]).unwrap().remove(0);
         assert_eq!((hit.kind.as_str(), hit.pack.as_str(), hit.source.as_str(), hit.index.as_str()), ("addon:shelf", "shelf", "Shelf", "1"));
+        assert!(!search(&db, &hit.name, None, None, &["shelf".into()]).unwrap().is_empty(), "a pack with the addon's id left out");
         assert_eq!((hit.detail.as_deref(), hit.state.as_deref()), (Some("swamp · undead"), Some("state-1")));
         // A tag counts more than a summary.
         let swamp: Vec<_> = search(&db, "swamp", None, None, &[]).unwrap().into_iter().map(|h| h.index).collect();

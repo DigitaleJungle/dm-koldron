@@ -1,8 +1,10 @@
 <script lang="ts">
   // Around a search field's <input>: at its right end, the button of an addon that searches (AddonSearch). While it's
   // on, the field has the addon's class, and Enter sends the text to the addon instead of what it does otherwise.
+  // The global search's text goes to the addon's page in the popup under the field, which the focus shows again.
   // Without such an addon it's just the input. `--field-width` sets its width (else all there is).
   import type { Snippet } from "svelte";
+  import { askPopup, closePopup, popup, popupId, showPopup } from "$lib/stores/addonPopup.svelte";
   import type { AddonSearch } from "$lib/stores/addonSearch.svelte";
   import { strings } from "$lib/strings";
 
@@ -10,6 +12,7 @@
     search,
     text,
     onask = () => void search.ask(text),
+    onasked,
     ontoggle,
     quiet = false,
     children,
@@ -17,6 +20,8 @@
     search: AddonSearch;
     text: string;
     onask?: () => void;
+    /** The text went to the addon's popup. */
+    onasked?: () => void;
     ontoggle?: (on: boolean) => void;
     /** The screen itself says that it's searching, or what went wrong. */
     quiet?: boolean;
@@ -25,26 +30,44 @@
 
   let box: HTMLElement | undefined = $state();
   const addon = $derived(search.addon);
+  const popupOpen = $derived(!!box && popup.anchor === box && !!popup.open);
+  const show = () => search.popup && search.on && addon && box && showPopup(addon.id, box);
+  $effect(() => {
+    const mine = box;
+    return () => void (popup.anchor === mine && closePopup()); // the screen it was on is gone
+  });
 
   function onkeydowncapture(event: KeyboardEvent) {
+    if (popupOpen && event.target instanceof HTMLInputElement && (event.key === "Escape" || event.key === "ArrowDown")) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === "Escape") closePopup();
+      else document.getElementById(popupId(popup.open!))?.querySelector("iframe")?.focus();
+      return;
+    }
     if (event.key !== "Enter" || event.isComposing || !search.on || !text.trim() || !(event.target instanceof HTMLInputElement)) return;
     if (search.answered(text) && !search.error) return; // Enter does what it does in this field
     event.preventDefault();
     event.stopPropagation();
-    if (!search.asking(text)) onask();
+    if (search.popup) {
+      askPopup(addon!.id, box!, text);
+      onasked?.();
+    } else if (!search.asking(text)) onask();
   }
 
   function toggle() {
     search.on = !search.on;
     ontoggle?.(search.on);
     box?.querySelector("input")?.focus();
+    if (search.on) show(); // the field may have had the focus already
+    else if (popupOpen) closePopup();
   }
 </script>
 
 <!-- An addon's own style (its manifest's `style`) builds on these names: see addons/addons.md. -->
 <div class={["search-field", addon && "with-button", search.on && addon?.search?.class]} data-addon={addon?.id}>
   <!-- svelte-ignore a11y_no_static_element_interactions: only listens for Enter from the field in it -->
-  <div class="box" bind:this={box} {onkeydowncapture}>
+  <div class="box" bind:this={box} {onkeydowncapture} onfocusin={(e) => e.target instanceof HTMLInputElement && show()}>
     {@render children()}
     {#if addon?.search}
       <button type="button" class="mode" aria-pressed={search.on} aria-label={addon.search.label} title={addon.search.label} onclick={toggle}>

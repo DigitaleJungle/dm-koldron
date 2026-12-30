@@ -442,7 +442,8 @@
       if (writeBack) {
         for (const c of fighting) {
           const character = characterById.get(c.character)!;
-          const back = { ...(ownsField(c, "currentHp") ? {} : { currentHp: c.hp }), ...(ownsField(c, "tempHp") ? {} : { tempHp: c.tempHp }) };
+          const unknown = character.currentHp === null && character.maxHp === null && c.hp === 0; // no HP on the sheet: 0 only stood in for it
+          const back = { ...(unknown || ownsField(c, "currentHp") ? {} : { currentHp: c.hp }), ...(ownsField(c, "tempHp") ? {} : { tempHp: c.tempHp }) };
           await saveCharacter(campaign, { ...$state.snapshot(character), ...back });
         }
       }

@@ -90,9 +90,9 @@ export type FrameHost = {
   /** `ui.openCampaignScreen`: opens the addon's campaign screen in a campaign at a state. Only its Start, preview,
    * Home and world pages can, and only where that screen is shown. */
   openCampaignScreen: (campaign: string, state: string | null) => Promise<void>;
-  /** The campaign the DM is working in, the only one `campaign.read` reads; null outside any. */
+  /** The campaign the DM is working in, which `campaign.read` reads with less; null outside any. */
   openCampaign: () => string | null;
-  /** `ui.openEntry`: opens a result of `search.query` in the Library. Only its `panel` page's host can; others throw. */
+  /** `ui.openEntry`: opens a result of `search.query` in the Library. Only its `search` page's host can; others throw. */
   openEntry: (entry: EntryPlace) => Promise<void>;
   /** `world.setPicture`: stores a picture for the NPC or location open in the editor. Only its `world` page's host can;
    *  others throw. */
@@ -256,8 +256,7 @@ export async function answer(addon: string, call: string, args: unknown[], host:
     case "campaign.read": {
       const [campaign, what] = args;
       if (typeof campaign !== "string" || typeof what !== "string") throw new Error("campaign.read needs a campaign id and what to read.");
-      if (campaign !== host.openCampaign()) throw new Error("campaign.read reads only the campaign that's open.");
-      return addonReadCampaign(addon, campaign, what);
+      return addonReadCampaign(addon, campaign, what, campaign === host.openCampaign());
     }
     case "ui.openEntry": {
       const { kind, pack, index, chapterIndex = null } = (args[0] ?? {}) as Record<string, unknown>;

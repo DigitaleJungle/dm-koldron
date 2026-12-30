@@ -47,6 +47,8 @@ export type AddonSummary = {
   panel: { label: string; icon: string; entry: string } | null;
   /** Buttons named `label` with the Tabler icon `icon`, in the header of a campaign's `screen`; its background page answers. */
   header: { id: string; label: string; icon: string; screen: "home" | "characters" | "encounters" | "sessions" }[];
+  /** Its CSS for the app's own window (`applyAddonStyles`). */
+  styleCss: string | null;
   /** The campaigns the addon showed (true) or hid (false) that screen in (`campaign.setVisible`); others follow its
    * `visible`. */
   campaignVisibility: Record<string, boolean>;

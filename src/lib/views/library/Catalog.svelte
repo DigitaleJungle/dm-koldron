@@ -171,7 +171,7 @@
     <div class="tools">
       <label for="catalog-search" class="sr-only">{t.search(category.label)}</label>
       <SearchField search={ask} text={search} --field-width="min(100%, var(--select-width))">
-        <input id="catalog-search" type="search" placeholder={t.search(category.label)} bind:value={search} oninput={() => go({ q: search || null })} />
+        <input id="catalog-search" class="text-field" type="search" placeholder={t.search(category.label)} bind:value={search} oninput={() => go({ q: search || null })} />
       </SearchField>
       {#each filters as filter (filter.id)}
         <fieldset class="filter">

@@ -41,7 +41,8 @@
   }
 </script>
 
-<div class={["search-field", addon && "with-button", search.on && addon?.search?.class]}>
+<!-- An addon's own style (its manifest's `style`) builds on these names: see addons/addons.md. -->
+<div class={["search-field", addon && "with-button", search.on && addon?.search?.class]} data-addon={addon?.id}>
   <!-- svelte-ignore a11y_no_static_element_interactions: only listens for Enter from the field in it -->
   <div class="box" bind:this={box} {onkeydowncapture}>
     {@render children()}

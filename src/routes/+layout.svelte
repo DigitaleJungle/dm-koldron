@@ -16,6 +16,8 @@
   import { strings } from "$lib/strings";
   import { loadDifficultyRules } from "$lib/stores/difficultyRules.svelte";
   import { loadTheme } from "$lib/stores/theme.svelte";
+  import { addons } from "$lib/stores/addons.svelte";
+  import { applyAddonStyles } from "$lib/stores/addonStyles";
   import { trackHistory } from "$lib/stores/history.svelte";
 
   let { children }: { children: Snippet } = $props();
@@ -23,6 +25,8 @@
   trackHistory();
   onMount(loadTheme);
   onMount(loadDifficultyRules);
+  // None while Settings is open, so an addon can always be read about, switched off and uninstalled there.
+  $effect(() => applyAddonStyles(settingsOpen.count ? [] : addons.list));
 
   // Settings on About, opened from the "new version" notification.
   let aboutOpen = $state(false);

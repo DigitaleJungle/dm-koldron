@@ -1259,6 +1259,7 @@ export const strings = {
         homebrew: "Fill in homebrew forms for you to save",
         "world:write": "Add pictures to NPCs and locations",
         auth: "Sign you in to other services in your browser",
+        style: "Change how the app looks",
       } as Record<string, string>,
       net: (host: string) => `Connect to ${host}`,
       links: (host: string) => `Open ${host} in your browser`,

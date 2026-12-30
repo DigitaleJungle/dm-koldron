@@ -48,7 +48,7 @@
 <nav aria-label={t.contents}>
   <SearchField search={ask} text={search}>
     <input
-      class="search"
+      class="text-field"
       type="search"
       placeholder={t.searchContents}
       aria-label={t.searchContents}
@@ -119,8 +119,7 @@
     list-style: none;
   }
 
-  .search {
-    width: 100%;
+  nav > :global(.search-field) {
     margin-bottom: var(--space-1);
   }
 

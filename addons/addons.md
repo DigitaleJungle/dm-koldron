@@ -43,10 +43,11 @@ File names: plain ASCII, no spaces.
   "name": "My importer",
   "version": "1.0.0",
   "license": "MIT",
-  "permissions": ["packs:read", "packs:write", "net:api.github.com"],
+  "permissions": ["packs:read", "packs:write", "net:api.github.com", "style"],
   "settings": { "section": "rules", "entry": "ui/settings.html" },
   "characters": { "label": "D&D Beyond", "entry": "ui/add.html" },
   "background": "ui/background.html",
+  "style": "ui/app.css",
   "library": { "label": "My tab", "entry": "ui/tab.html" },
   "home": { "label": "My widget", "entry": "ui/home.html" },
   "campaign": { "label": "My screen", "icon": "map-2", "entry": "ui/screen.html", "sidebar": true, "visible": true },
@@ -72,9 +73,10 @@ File names: plain ASCII, no spaces.
 | `campaign` | Optional. A screen in every campaign's sidebar, labelled `label` (at most 40 characters) with the icon `icon`: a [Tabler icon](https://tabler.io/icons) name, e.g. `map-2`, or an `.svg` file in the addon folder (at most 16 KB, e.g. `ui/mark.svg`), drawn as a mask in the text colour like the app's icons, so only its shape counts (anything else in the file is ignored, and nothing in it runs), after the app's own screens until moved (the sidebar's grip moves it, like the others). Its page `entry` fills the screen below the campaign header and scrolls itself; it hears the campaign in its context. With `"sidebar": true` the page has a side column: the campaign header then shows a button to hide or show it (remembered per addon on this device), and the page hears which in its context. The page is closed while Settings is open and loads again when it closes. The addon can hide and show it per campaign (`campaign.setVisible`); `"visible": false` hides it in every campaign until the addon shows it there. Hidden, or without the addon, the item is gone and its address shows the campaign's Home. |
 | `home` | Optional. A widget on every campaign's Home, showing the page `entry`. `label` (at most 40 characters) is its name for screen readers and in **Add widget**. It moves, resizes and comes off Home like the app's own widgets (one column wide at first). The page sets its own height with `ui.setHeight`, hears which campaign and its width in its context, and can open the addon's Library tab with `ui.openLibrary` or its campaign screen with `ui.openCampaignScreen`. |
 | `world` | Optional. A tab in the editor of a campaign's NPCs and locations (on the Sessions overview, in Manage locations and Manage NPCs), after the editor's own tabs, with the icon `icon` (a [Tabler icon](https://tabler.io/icons) name, e.g. `world`, or an `.svg` file in the addon folder, as for `campaign`) and `label` (at most 40 characters) as its name for screen readers. Its page `entry` fills the tab's panel and hears the NPC or location in its context; it can open the addon's campaign screen with `ui.openCampaignScreen`. Whatever the addon keeps about an entry it keeps itself (`storage.*`); the app stores nothing for it. |
-| `search` | Optional; needs a `background` page. A button at the right end of the app's search fields, shown while the addon says so (`search.setVisible`), one addon's at a time. `label` (at most 40 characters) is its name. `icon`: a [Tabler icon](https://tabler.io/icons) name or an `.svg` file in the addon folder (at most 16 KB), shown in its own colours while the button is on and in grey while it's off. `class` (optional; letters, digits, `-` and `_`): a CSS class put on the search field while the button is on. Its styles are the app's, as an addon's own CSS never reaches the app's window; the app has `search-accent` (the accent colour, green). While it's on, Enter sends the text to the addon's background page and the field's list shows what it answers (see Answering a search). |
+| `search` | Optional; needs a `background` page. A button at the right end of the app's search fields, shown while the addon says so (`search.setVisible`), one addon's at a time. `label` (at most 40 characters) is its name. `icon`: a [Tabler icon](https://tabler.io/icons) name or an `.svg` file in the addon folder (at most 16 KB), shown in its own colours while the button is on and in grey while it's off. `class` (optional; letters, digits, `-` and `_`): a CSS class put on the search field while the button is on. The app has `search-accent` (a border in the accent colour, green); for a look of the addon's own, name a class of its own and style it with `style`. While it's on, Enter sends the text to the addon's background page and the field's list shows what it answers (see Answering a search). |
 | `panel` | Optional. A panel at the window's right side, over any screen, opened and closed with a button right of the global search. `label` (at most 40 characters) is its name and title, `icon` a [Tabler icon](https://tabler.io/icons) name. It lies over the screen. Its page `entry` fills it and scrolls itself. The page loads when the panel first opens and then stays loaded, also while closed, until the app closes. It can open a Library entry with `ui.openEntry`. |
 | `header` | Optional; needs a `background` page. A list of small icon buttons in the campaign header, right of the search bar, each on one screen: `screen` is `home`, `characters`, `encounters` or `sessions` (the screen itself, not an encounter or session opened from it). `label` (at most 40 characters) is its name, `icon` a [Tabler icon](https://tabler.io/icons) name, `id` (letters, digits, `-` and `_`) tells the addon's buttons apart. See Answering a header button. Apps older than this field refuse a manifest with it. |
+| `style` | Optional; needs the permission `style`. A `.css` file in the addon folder, at most 64 KB, for the app's own window (see Styling the app). Apps older than this field refuse a manifest with it. |
 | `github` | Optional. The addon's GitHub repository, `https://github.com/<owner>/<repo>`, for updates (see Updates); `version` is then three numbers (`1.2.0`). Apps older than 1.1.0 refuse a manifest with this field. |
 
 ### Answering a search
@@ -111,6 +113,7 @@ Pressing a `header` button sends the background page a request from the app: `{ 
 | `homebrew` | `homebrew.openDraft`, `homebrew.fill`, `homebrew.setPicture` |
 | `world:write` | `world.setPicture` |
 | `auth` | `auth.signIn` (with `links:<host>` for the sign-in address), `auth.cancel` |
+| `style` | The manifest's `style`: the addon's CSS in the app's own window |
 | `addons:<id>` | `addons.request` to the addon with that id (an addon may always ask itself) |
 | `net:<host>` | `net.fetch` to `https://<host>/…`, one permission per host name (no port, no wildcards). Every address is checked, redirects included: up to 5 redirects are followed, each to a host the manifest names (list a download's CDN host too, e.g. for GitHub release files). |
 | `links:<host>` | `ui.openExternal` to `https://<host>/…`, one permission per host name, as `net:<host>`. |
@@ -126,6 +129,16 @@ The page's address ends in `?theme=light` or `?theme=dark`, the app's theme when
 Forms work as usual: listen for `submit` and call `preventDefault()`. A form can't be sent anywhere (the policy has `form-action 'none'`).
 
 Run heavy work (unzipping, converting) in a Web Worker so the app's window stays responsive. Start it as a classic worker from a `blob:` URL (fetch the script and wrap it in a `Blob`): a worker from the addon's own URL, or a module worker (`{ type: "module" }`), is refused in the sandboxed frame.
+
+### Styling the app
+
+The manifest's `style` is a CSS file for the app's own window (the addon's pages have styles of their own, see below). It can style anything in it, from the addon's own button to a whole theme, from the next start of the app until the addon is switched off or uninstalled and the app restarts.
+
+- `:root { --color-accent: … }` changes one of the app's tokens, `:root[data-theme="dark"] .x` styles for the dark theme, `:root[data-motion="reduce"] .x` for reduced motion (switch your animations off there).
+- While Settings is open, no addon's style is used, so the addon can be switched off there. Never hide or cover the buttons that open Settings.
+- Nothing loads from the network and `@import` is ignored; put pictures in it as `data:` addresses.
+- Your rules come after the app's, so they win at the same specificity. Keep to your own parts where you can: other addons style the same window.
+- Class names in the app can change with any version, except these: a search field is `.search-field[data-addon="<id>"]` while your button is in it, plus your `search.class` while it's on; in it `.box`, and in that the `input`, the magnifier `.ti-search` (not in every field) and your button `.mode` (`aria-pressed`).
 
 ### Styling
 

@@ -14,11 +14,13 @@ pub const API: u32 = 1;
 pub const MANIFEST: &str = "addon.json";
 /// The Settings sections an addon may add a panel to.
 const SETTINGS_SECTIONS: [&str; 3] = ["rules", "library", "integrations"];
-const PERMISSIONS: [&str; 15] = ["packs:read", "packs:write", "characters:write", "folders:read", "folders:write", "files:read", "secrets", "search", "search:read", "search:campaign", "campaign:read", "campaigns:read", "homebrew", "world:write", "auth"];
+const PERMISSIONS: [&str; 16] = ["packs:read", "packs:write", "characters:write", "folders:read", "folders:write", "files:read", "secrets", "search", "search:read", "search:campaign", "campaign:read", "campaigns:read", "homebrew", "world:write", "auth", "style"];
 /// The longest label an addon's Add character item, Library tab, Home widget or campaign screen may have.
 const MAX_LABEL: usize = 40;
 /// The largest SVG file a campaign screen's `icon` may be.
 const MAX_ICON_BYTES: u64 = 16 * 1024;
+/// The largest `style` file.
+const MAX_STYLE_BYTES: u64 = 64 * 1024;
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -58,6 +60,8 @@ pub struct Manifest {
     /// Small buttons in the header of a campaign's screens; its background page does what they're for.
     #[serde(default)]
     pub header: Vec<HeaderButton>,
+    /// A .css file for the app's own window (permission `style`), off while Settings is open.
+    pub style: Option<String>,
     /// Its GitHub repository, `https://github.com/<owner>/<repo>`: Settings → Addons offers its latest release's .zip
     /// when that's a newer version (`commands/addon_updates.rs`).
     pub github: Option<String>,
@@ -508,6 +512,14 @@ fn check(m: &Manifest, folder: &Path, folder_name: &str) -> Vec<String> {
             errors.push("search: the addon needs a background page to answer.".into());
         }
     }
+    if let Some(style) = &m.style {
+        if style_css(folder, style).is_none() {
+            errors.push(format!("style: \"{style}\" must be a .css file of at most {} KB inside the addon folder.", MAX_STYLE_BYTES / 1024));
+        }
+        if !m.permissions.iter().any(|p| p == "style") {
+            errors.push("style: the addon needs the permission \"style\".".into());
+        }
+    }
     if let Some(url) = m.github.as_deref().filter(|url| github_repo(url).is_none()) {
         errors.push(format!("github: \"{url}\" must be a repository's address, https://github.com/<owner>/<repo>."));
     }
@@ -622,6 +634,16 @@ pub fn svg_icon(folder: &Path, icon: &str) -> Option<String> {
     }
     let text = fs::read_to_string(folder.join(icon)).ok()?;
     (text.len() as u64 <= MAX_ICON_BYTES && text.contains("<svg")).then_some(text)
+}
+
+/// The text of the addon's `style` file; `None` when it isn't a small .css file inside the addon folder.
+pub fn style_css(folder: &Path, style: &str) -> Option<String> {
+    let path = folder.join(style);
+    if !style.ends_with(".css") || !safe_path(style) || fs::metadata(&path).ok()?.len() > MAX_STYLE_BYTES {
+        return None;
+    }
+    // A byte order mark would make the browser drop the first rule.
+    fs::read_to_string(path).ok().map(|css| css.trim_start_matches('\u{feff}').to_string())
 }
 
 fn check_label(field: &str, label: &str, errors: &mut Vec<String>) {
@@ -766,6 +788,27 @@ mod tests {
             let (_, invalid) = load_dir(&dir).unwrap();
             assert!(invalid[0].errors.iter().any(|e| e.contains(error)), "{icon}: {:?}", invalid[0].errors);
         }
+    }
+
+    #[test]
+    fn a_style_is_a_small_css_file_inside_the_addon_and_needs_its_permission() {
+        let dir = temp_dir("style");
+        fs::write(dir.join("outside.css"), "a{}").unwrap();
+        for (folder, style, permission) in [("good", "ui/app.css", true), ("unasked", "ui/app.css", false), ("large", "ui/large.css", true), ("missing", "ui/no.css", true), ("outside", "../outside.css", true), ("page", "ui/settings.html", true)] {
+            let mut m = manifest(folder);
+            m["style"] = style.into();
+            if permission {
+                m["permissions"] = serde_json::json!(["style"]);
+            }
+            write_addon(&dir, folder, m);
+            fs::write(dir.join(folder).join("ui/app.css"), "\u{feff}a{}").unwrap();
+            fs::write(dir.join(folder).join("ui/large.css"), " ".repeat(MAX_STYLE_BYTES as usize + 1)).unwrap();
+        }
+        let (addons, invalid) = load_dir(&dir).unwrap();
+        assert_eq!(addons.iter().map(|a| a.manifest.id.as_str()).collect::<Vec<_>>(), ["good"]);
+        assert_eq!(style_css(&addons[0].folder, "ui/app.css").as_deref(), Some("a{}"));
+        assert_eq!(invalid.len(), 5);
+        assert!(invalid.iter().all(|i| i.errors.len() == 1 && i.errors[0].starts_with("style:")), "{invalid:?}");
     }
 
     #[test]

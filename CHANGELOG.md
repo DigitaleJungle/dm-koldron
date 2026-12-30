@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.6.0] - 2026-12-30
+
+### Added
+
+- Addons can change how the app looks with a style of their own, for one part of it or a whole theme. It's off while Settings is open, so an addon can be switched off there.
+
+### Fixed
+
+- The search fields in the Catalog and the Rules contents look like the app's other text fields.
+
 ## [1.5.0] - 2026-12-29
 
 ### Added

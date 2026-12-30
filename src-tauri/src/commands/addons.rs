@@ -141,6 +141,8 @@ pub struct AddonSummary {
     pub search_campaign: bool,
     pub panel: Option<crate::addons::SidePanel>,
     pub header: Vec<crate::addons::HeaderButton>,
+    /// The text of its `style` file.
+    pub style_css: Option<String>,
     /// The campaigns the addon showed (true) or hid (false) its `campaign` screen in; others follow the manifest's
     /// `visible`.
     pub campaign_visibility: BTreeMap<String, bool>,
@@ -181,6 +183,7 @@ fn summary(addon: &Addon, data: &Path) -> AddonSummary {
         search_campaign: addon.allows("search:campaign"),
         panel: m.panel.clone(),
         header: m.header.clone(),
+        style_css: m.style.as_ref().and_then(|s| crate::addons::style_css(&addon.folder, s)),
         campaign_visibility: campaign_visibility(data, &m.id),
         library_visible: library_visible(data, &m.id),
         license_text: license_in(&addon.folder),
@@ -224,6 +227,7 @@ fn summaries_of(on_disk: &Loaded, running: &[Addon], data: &Path) -> Vec<AddonSu
         search_campaign: false,
         panel: None,
         header: Vec::new(),
+        style_css: None,
         campaign_visibility: BTreeMap::new(),
         library_visible: true,
         errors: capped(&i.errors),

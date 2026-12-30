@@ -6,7 +6,7 @@
   export const settingsClosed = $state({ count: 0 });
 
   /** How many Settings dialogs are open: an addon's campaign screen closes while one is, as its Library tab does, so
-   *  its page and its Settings panels never save at the same time. */
+   *  its page and its Settings panels never save at the same time. Addons' styles are off then too. */
   export const settingsOpen = $state({ count: 0 });
 </script>
 

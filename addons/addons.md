@@ -254,7 +254,7 @@ function koldron(call, ...args) {
 
 | Call | Arguments | Result |
 |---|---|---|
-| `packs.list` | | Every pack: `{ id, name, version, license, entries, enabled, installed, errors }`. `installed` is false for a pack bundled with the app. |
+| `packs.list` | | Every pack: `{ id, name, version, license, entries, enabled, installed, homebrew, errors }`. `installed` is false for a pack bundled with the app; `homebrew` is true for a book of the Homebrew tab. |
 | `packs.readEntry` | kind, pack, index (of a `search.query` result) | `{ pack, source, entry, related }`: the whole entry as its pack has it, and what belongs to it (a class's levels and features, a species' traits). Only from packs that are switched on. |
 | `packs.install` | `{ manifest, files, images?, license? }` | The installed pack, as in `packs.list`. |
 | `packs.remove` | pack id | `null`. Only a pack this addon installed. Its kept images (`images/<pack>/`) go too, unless a bundled pack with that id comes back. |

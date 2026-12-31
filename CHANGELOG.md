@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.7.1] - 2026-12-31
+
+### Changed
+
+- The addon documentation says how an addon can tell homebrew books from other packs (`homebrew` in `packs.list`).
+
 ## [1.7.0] - 2026-12-30
 
 ### Added

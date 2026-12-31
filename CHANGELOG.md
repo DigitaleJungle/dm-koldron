@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.8.0] - 2026-12-31
+
+### Added
+
+- Addons can give what they make findable hidden search words (`keywords` in `search.setEntries`). Search finds an entry by them too, after results that have the word itself.
+
 ## [1.7.1] - 2026-12-31
 
 ### Changed

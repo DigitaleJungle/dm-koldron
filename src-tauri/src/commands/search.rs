@@ -44,6 +44,8 @@ pub struct Doc {
     pub hit: Hit,
     pub tags: String,
     pub body: String,
+    /// Words it's also found by, counting least and never shown: only addon entries have them.
+    pub keywords: String,
     /// Pack content only: what an addon's search (`search_any`) finds and shows of it besides.
     pub about: Option<About>,
 }
@@ -97,7 +99,7 @@ pub fn pack_docs(packs: &[&Pack]) -> Vec<Doc> {
             let (facts, actions) = (facts_text(entry), without_tag_urls(&actions_text(entry)));
             let all = format!("{facts}\n{body}\n{actions}");
             let excerpt = all.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(EXCERPT_CHARS).collect();
-            Doc { hit, tags: String::new(), body, about: Some(About { text: format!("{facts}\n{actions}"), excerpt }) }
+            Doc { hit, tags: String::new(), body, keywords: String::new(), about: Some(About { text: format!("{facts}\n{actions}"), excerpt }) }
         })
         .filter(|d| d.hit.kind != "rule-sections" || d.hit.chapter_index.is_some())
         .collect()
@@ -114,6 +116,7 @@ fn character_docs(dirs: &campaigns::Dirs) -> Vec<Doc> {
             list.characters.into_iter().map(move |c| Doc {
                 tags: String::new(),
                 body: format!("{} {}", c.player, class_line(&c)),
+                keywords: String::new(),
                 about: None,
                 hit: Hit {
                     kind: "characters".into(),
@@ -142,6 +145,7 @@ pub fn addon_docs(addons: Vec<(String, String, Vec<SearchEntry>)>, active: &Hash
                 let tags = e.tags.join(" · ");
                 Doc {
                     body: format!("{} {}", e.summary, e.text),
+                    keywords: e.keywords,
                     about: None,
                     hit: Hit {
                         kind: format!("addon:{id}"),
@@ -164,9 +168,9 @@ pub fn addon_docs(addons: Vec<(String, String, Vec<SearchEntry>)>, active: &Hash
 
 pub fn build(docs: &[Doc]) -> Result<Connection, StorageError> {
     let db = Connection::open_in_memory().map_err(sql_error)?;
-    // name, tags and body first: bm25's weights below are per column, in this order.
+    // name, tags, body and keywords first: bm25's weights below are per column, in this order.
     db.execute_batch(
-        "CREATE VIRTUAL TABLE docs USING fts5(name, tags, body, kind UNINDEXED, pack UNINDEXED, source UNINDEXED,
+        "CREATE VIRTUAL TABLE docs USING fts5(name, tags, body, keywords, kind UNINDEXED, pack UNINDEXED, source UNINDEXED,
             idx UNINDEXED, chapter_index UNINDEXED, chapter_name UNINDEXED, campaign UNINDEXED, state UNINDEXED,
             tokenize = 'unicode61 remove_diacritics 2');
          -- Apart from docs (same rowid), so it changes nothing in what the app's own search finds or how it ranks.
@@ -175,11 +179,11 @@ pub fn build(docs: &[Doc]) -> Result<Connection, StorageError> {
     .map_err(sql_error)?;
     let tx = db.unchecked_transaction().map_err(sql_error)?;
     {
-        let mut insert = tx.prepare("INSERT INTO docs VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)").map_err(sql_error)?;
+        let mut insert = tx.prepare("INSERT INTO docs VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)").map_err(sql_error)?;
         let mut insert_about = tx.prepare("INSERT INTO about (rowid, text, excerpt) VALUES (?1, ?2, ?3)").map_err(sql_error)?;
-        for Doc { hit: h, tags, body, about } in docs {
+        for Doc { hit: h, tags, body, keywords, about } in docs {
             insert
-                .execute(params![h.name, tags, body, h.kind, h.pack, h.source, h.index, h.chapter_index, h.chapter_name, h.campaign, h.state])
+                .execute(params![h.name, tags, body, keywords, h.kind, h.pack, h.source, h.index, h.chapter_index, h.chapter_name, h.campaign, h.state])
                 .map_err(sql_error)?;
             if let Some(about) = about {
                 insert_about.execute(params![tx.last_insert_rowid(), about.text, about.excerpt]).map_err(sql_error)?;
@@ -215,7 +219,7 @@ pub fn search(db: &Connection, query: &str, limit: Option<u32>, campaign: Option
             "SELECT kind, pack, source, idx, name, chapter_index, chapter_name, campaign, tags, state FROM docs
              WHERE docs MATCH ?1 AND (?4 IS NULL OR campaign IS NULL OR campaign = ?4)
                AND (kind LIKE 'addon:%' OR pack NOT IN (SELECT value FROM json_each(?5)))
-             ORDER BY lower(name) LIKE ?2 ESCAPE '\\' DESC, bm25(docs, 10.0, 3.0, 1.0), name LIMIT ?3",
+             ORDER BY lower(name) LIKE ?2 ESCAPE '\\' DESC, bm25(docs, 10.0, 3.0, 1.0, 0.05), name LIMIT ?3",
         )
         .map_err(sql_error)?;
     let starts = escape_like(query.trim().to_lowercase()) + "%";
@@ -252,7 +256,7 @@ pub fn search_any(db: &Connection, query: &str, limit: u32, kinds: Option<&[Stri
     let mut select = db
         .prepare_cached(
             "WITH found(id, score) AS MATERIALIZED (
-                 SELECT rowid, bm25(docs, 10.0, 3.0, 1.0) FROM docs WHERE docs MATCH ?1
+                 SELECT rowid, bm25(docs, 10.0, 3.0, 1.0, 0.05) FROM docs WHERE docs MATCH ?1
                  UNION ALL SELECT rowid, bm25(about) FROM about WHERE about MATCH ?1)
              SELECT d.kind, d.pack, d.source, d.idx, d.name, d.chapter_index, d.chapter_name, d.campaign, d.tags, d.state, a.excerpt
              FROM (SELECT id, sum(score) AS score FROM found GROUP BY id) f JOIN docs d ON d.rowid = f.id JOIN about a ON a.rowid = f.id
@@ -331,6 +335,7 @@ mod tests {
             tags: tags.iter().map(|t| t.to_string()).collect(),
             summary: summary.into(),
             text: String::new(),
+            keywords: String::new(),
             state: Some(format!("state-{id}")),
             campaign: None,
         };
@@ -346,6 +351,27 @@ mod tests {
     }
 
     #[test]
+    fn keywords_find_an_addon_s_entry_after_those_with_the_word_itself_and_are_not_shown() {
+        let entry = |id: &str, name: &str, summary: &str, keywords: &str| SearchEntry {
+            id: id.into(),
+            name: name.into(),
+            tags: vec![],
+            summary: summary.into(),
+            text: String::new(),
+            keywords: keywords.into(),
+            state: None,
+            campaign: None,
+        };
+        // The first in the list and by name has the word most often, but only in its keywords.
+        let entries = vec![entry("1", "Ada", "A miller.", "eerie eerie eerie"), entry("2", "Mill", "An eerie place where a wheel turns with nobody near it.", ""), entry("3", "Zed the Eerie", "", "")];
+        let db = build(&addon_docs(vec![("shelf".into(), "Shelf".into(), entries)], &HashSet::new())).unwrap();
+        let hits = search(&db, "eerie", None, None, &[]).unwrap();
+        assert_eq!(hits.iter().map(|h| h.index.as_str()).collect::<Vec<_>>(), ["3", "2", "1"]);
+        assert_eq!(hits[2].detail, None);
+        assert_eq!(names(&db, "eerie miller", None), ["Ada"], "words from its keywords and its text together");
+    }
+
+    #[test]
     fn a_campaign_s_addon_entries_are_found_in_that_campaign_only_and_not_once_it_is_gone() {
         let entry = |id: &str, campaign: &str| SearchEntry {
             id: id.into(),
@@ -353,6 +379,7 @@ mod tests {
             tags: vec![],
             summary: String::new(),
             text: String::new(),
+            keywords: String::new(),
             state: None,
             campaign: Some(campaign.into()),
         };
@@ -367,7 +394,7 @@ mod tests {
     fn an_addon_s_search_finds_any_word_in_pack_content_only_and_says_what_a_monster_is() {
         let (packs, _) = load_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../packs")).unwrap();
         let mut docs = pack_docs(&packs.iter().collect::<Vec<_>>());
-        let entry = SearchEntry { id: "1".into(), name: "Ankheg notes".into(), tags: vec![], summary: String::new(), text: String::new(), state: None, campaign: None };
+        let entry = SearchEntry { id: "1".into(), name: "Ankheg notes".into(), tags: vec![], summary: String::new(), text: String::new(), keywords: String::new(), state: None, campaign: None };
         docs.extend(addon_docs(vec![("shelf".into(), "Shelf".into(), vec![entry])], &HashSet::new()));
         let db = build(&docs).unwrap();
         let hits = search_any(&db, "zzzqx tunneler ankheg", 300, None).unwrap();

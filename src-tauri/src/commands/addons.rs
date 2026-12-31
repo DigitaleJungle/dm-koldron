@@ -575,7 +575,7 @@ const MAX_SEARCH_ENTRIES: usize = 50_000;
 const MAX_SEARCH_BYTES: usize = 50 * 1024 * 1024;
 
 /// Something an addon makes findable in global search (`search`): found by its name, then its tags, then its summary
-/// and text; opening it opens the addon's Library tab at `state`.
+/// and text, and last by its keywords, which are never shown; opening it opens the addon's Library tab at `state`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SearchEntry {
@@ -588,6 +588,8 @@ pub struct SearchEntry {
     #[serde(default)]
     pub text: String,
     #[serde(default)]
+    pub keywords: String,
+    #[serde(default)]
     pub state: Option<String>,
     /// The campaign it belongs to: found like that campaign's characters, and opened in the addon's campaign screen
     /// there. Left out of search while that campaign isn't active (deleted or archived).
@@ -599,7 +601,7 @@ fn check_search_entries(entries: &[SearchEntry]) -> Result<(), StorageError> {
     if entries.len() > MAX_SEARCH_ENTRIES {
         return Err(StorageError::Invalid(format!("search.setEntries takes at most {MAX_SEARCH_ENTRIES} entries.")));
     }
-    let size: usize = entries.iter().map(|e| e.id.len() + e.name.len() + e.tags.iter().map(String::len).sum::<usize>() + e.summary.len() + e.text.len() + e.state.as_ref().map_or(0, String::len)).sum();
+    let size: usize = entries.iter().map(|e| e.id.len() + e.name.len() + e.tags.iter().map(String::len).sum::<usize>() + e.summary.len() + e.text.len() + e.keywords.len() + e.state.as_ref().map_or(0, String::len)).sum();
     if size > MAX_SEARCH_BYTES {
         return Err(StorageError::Invalid(format!("search.setEntries takes at most {} MB of text.", MAX_SEARCH_BYTES / 1024 / 1024)));
     }
@@ -613,6 +615,7 @@ fn check_search_entries(entries: &[SearchEntry]) -> Result<(), StorageError> {
             && e.tags.iter().all(|t| chars(t) <= 100)
             && chars(&e.summary) <= 2_000
             && chars(&e.text) <= 20_000
+            && chars(&e.keywords) <= 2_000
             && e.state.as_ref().is_none_or(|s| chars(s) <= 2_000)
             && e.campaign.as_deref().is_none_or(|c| crate::storage::check_id(c, "campaign").is_ok());
         if !fits {
@@ -2443,12 +2446,13 @@ mod tests {
 
     #[test]
     fn search_entries_need_an_id_and_a_name_and_stay_within_limits() {
-        let ok = SearchEntry { id: "a".into(), name: "Name".into(), tags: vec!["t".into()], summary: String::new(), text: String::new(), state: None, campaign: Some("c1".into()) };
+        let ok = SearchEntry { id: "a".into(), name: "Name".into(), tags: vec!["t".into()], summary: String::new(), text: String::new(), keywords: String::new(), state: None, campaign: Some("c1".into()) };
         assert!(check_search_entries(std::slice::from_ref(&ok)).is_ok());
         for bad in [
             SearchEntry { id: String::new(), ..ok.clone() },
             SearchEntry { name: " ".into(), ..ok.clone() },
             SearchEntry { text: "x".repeat(20_001), ..ok.clone() },
+            SearchEntry { keywords: "x".repeat(2_001), ..ok.clone() },
             SearchEntry { state: Some("x".repeat(2_001)), ..ok.clone() },
             SearchEntry { campaign: Some("../c1".into()), ..ok.clone() },
         ] {
